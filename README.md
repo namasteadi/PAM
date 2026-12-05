@@ -57,12 +57,19 @@ These steps take a fresh Mac to a working Phase 0. They assume [Homebrew](https:
 ### 1. Install the tools
 
 ```bash
-brew install uv postgresql@17 pgvector ollama
-brew services start postgresql@17
+brew install uv postgresql@18 pgvector ollama
+brew services start postgresql@18
 brew services start ollama
 ```
 
-`pgvector` from Homebrew builds against Homebrew's current Postgres (17 at the time of writing). If you use another Postgres version, or Postgres.app, install pgvector for that version instead.
+Homebrew's `pgvector` is built for Postgres 18 and 19 only, so use `postgresql@18` (or newer). If an older Homebrew Postgres is already running, stop it first (for example `brew services stop postgresql@17`), since both want port 5432.
+
+`postgresql@18` is keg-only, so put its commands (`psql`, `createdb`) on your PATH:
+
+```bash
+echo 'export PATH="$(brew --prefix postgresql@18)/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
 
 ### 2. Pull the local models
 
