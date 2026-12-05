@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. No code yet; this README is the plan in short.
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phase 0 (setup) is in place; the agent itself comes next.
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -21,7 +21,7 @@ This is a **learning project** for building agentic AI hands-on. It starts tiny 
 | Language | Python 3.12+ (uv) |
 | Local API | FastAPI on localhost |
 | Storage | Postgres + pgvector |
-| Local models | Ollama: `qwen3.5:9b` (summarize/judge), `nomic-embed-text` (embeddings) |
+| Local models | Ollama: a Qwen chat model sized to your RAM (summarize/judge), `nomic-embed-text` (embeddings) |
 | Capture | Chrome extension (MV3 + Readability.js, allowlist + pause), git post-commit hook, folder watcher (watchdog) |
 | Jobs | APScheduler |
 | Notifications | macOS notifications (terminal-notifier) |
@@ -50,14 +50,77 @@ flowchart LR
 3. **Daily notes**: once a day
 4. **Lasting facts**: about you and your projects, weekly
 
-## Local setup
+## Setup (macOS, Apple Silicon)
 
-On your Mac, the project lives in `~/Adish/Claude/AgenticAI/PAM`:
+These steps take a fresh Mac to a working Phase 0. They assume [Homebrew](https://brew.sh) is installed.
+
+### 1. Install the tools
 
 ```bash
-mkdir -p ~/Adish/Claude/AgenticAI
-cd ~/Adish/Claude/AgenticAI
-git clone https://github.com/namasteadi/PAM.git PAM
+brew install uv postgresql@17 pgvector ollama
+brew services start postgresql@17
+brew services start ollama
+```
+
+`pgvector` from Homebrew builds against Homebrew's current Postgres (17 at the time of writing). If you use another Postgres version, or Postgres.app, install pgvector for that version instead.
+
+### 2. Pull the local models
+
+```bash
+ollama pull nomic-embed-text   # embeddings, ~270 MB, 768 dims
+ollama pull qwen3.5:9b         # chat/judge model; see "Choosing a chat model"
+```
+
+#### Choosing a chat model
+
+Pick the largest model that leaves room for your other apps:
+
+| Mac RAM | Suggested chat model | Approx. size |
+|---|---|---|
+| 16 GB | `qwen3.5:9b` (or smaller) | ~7 GB |
+| 32 GB | `qwen3.5:9b` or a ~14B model | 7-10 GB |
+| 48 GB+ | a ~27-32B model, e.g. `qwen3.8:27b` | ~18 GB |
+
+Set your choice in `.env` as `PAM_CHAT_MODEL` (step 4). The embedding model must stay at 768 dims to match the database schema.
+
+### 3. Get the code and Python
+
+```bash
+git clone https://github.com/namasteadi/PAM.git
+cd PAM
+uv python install 3.12
+uv sync
+```
+
+### 4. Configure
+
+```bash
+cp .env.example .env
+# then edit .env: set PAM_CHAT_MODEL to the model you pulled
+```
+
+### 5. Create the database
+
+```bash
+createdb pam
+psql -d pam -f db/001_events.sql
+```
+
+### 6. Check everything works
+
+```bash
+uv run python scripts/check_setup.py
+```
+
+You should see `ok` lines for Python, the chat model, the embedding model, pgvector and a nearest-neighbour query, then `All Phase 0 checks passed.`
+
+## Project layout
+
+```
+pam/              Python package (config so far)
+db/               SQL schema files, run in order
+scripts/          Helper scripts (check_setup.py)
+.env.example      Settings template; copy to .env (git-ignored)
 ```
 
 ## Roadmap

@@ -1,0 +1,12 @@
+[project]
+name = "pam"
+version = "0.1.0"
+description = "Personal Assistant Memory: a local-first agent that remembers your work and nudges you when you repeat it."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "ollama>=0.6.5",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+    "python-dotenv>=1.2.4",
+]
