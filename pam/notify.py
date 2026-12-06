@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 from datetime import datetime
 
 from pam import config
@@ -23,19 +24,34 @@ def macos(title: str, message: str, url: str | None = None) -> None:
     tn = shutil.which("terminal-notifier")
     if not tn and os.path.exists("/opt/homebrew/bin/terminal-notifier"):
         tn = "/opt/homebrew/bin/terminal-notifier"
+
+    def osascript() -> None:
+        def q(s: str) -> str:
+            return s.replace("\\", "\\\\").replace('"', '\\"')
+        subprocess.run(["osascript", "-e", f'display notification "{q(message)}" with title "{q(title)}"'],
+                       check=False, timeout=10)
+
     try:
-        if tn:
-            cmd = [tn, "-title", title, "-message", message, "-group", "pam", "-sound", "default"]
-            if url and url.startswith("http"):
-                cmd += ["-open", url]
-            # Fire and forget: terminal-notifier can wait (e.g. on the first-run
-            # permission prompt), and the agent loop must never block on it.
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        else:
-            def q(s: str) -> str:
-                return s.replace("\\", "\\\\").replace('"', '\\"')
-            script = f'display notification "{q(message)}" with title "{q(title)}"'
-            subprocess.run(["osascript", "-e", script], check=False, timeout=10)
+        if not tn:
+            osascript()
+            return
+        cmd = [tn, "-title", title, "-message", message, "-group", "pam", "-sound", "default"]
+        if url and url.startswith("http"):
+            cmd += ["-open", url]
+        # terminal-notifier can wait (e.g. on its first-run permission prompt), so
+        # never block the agent loop on it. If macOS has its notifications turned
+        # off it exits with code 3; then fall back to the built-in notifier.
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+        def check() -> None:
+            try:
+                if proc.wait(timeout=10) == 3:
+                    log.warning("terminal-notifier notifications are off in System Settings; using osascript")
+                    osascript()
+            except subprocess.TimeoutExpired:
+                pass
+
+        threading.Thread(target=check, daemon=True).start()
     except Exception:
         log.exception("macOS notification failed")
 
