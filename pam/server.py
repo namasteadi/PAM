@@ -51,7 +51,11 @@ class EventOut(BaseModel):
 @app.get("/health")
 def health() -> dict:
     conn().execute("SELECT 1")
-    return {"ok": True}
+    from pam import slack_bot
+    out: dict = {"ok": True}
+    if slack_bot.watchdog is not None:
+        out["slack"] = slack_bot.watchdog.status()
+    return out
 
 
 @app.post("/events")

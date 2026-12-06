@@ -198,7 +198,9 @@ PAM_SLACK_APP_TOKEN_FILE=~/.config/pam/slack-app-token
 PAM_SLACK_ALLOWED_USERS=U01234567   # your member ID: Slack profile → ⋯ → Copy member ID
 ```
 
-`PAM_SLACK_ALLOWED_USERS` matters: the bot only answers these people, so nobody else in the workspace can search your memory. Restart the server, and the log should show `Slack bot connected via Socket Mode`.
+`PAM_SLACK_ALLOWED_USERS` matters: the bot only answers these people, so nobody else in the workspace can search your memory. Restart the server, and the log should show `Slack bot starting via Socket Mode (with watchdog)`.
+
+**Staying connected.** A watchdog checks the Slack connection every 30 seconds and rebuilds it from scratch if it's down twice in a row, keeps dropping, or the Mac just woke from sleep. If Slack stays unreachable for 10 minutes you get a macOS pop-up, and another when it's back. `curl -s localhost:8765/health` shows `"slack": {"connected": true, ...}`. While the Mac is asleep nothing runs, so messages sent then are answered only if you resend them after it wakes.
 
 ### 5. "You've done this before" (the agent loop)
 

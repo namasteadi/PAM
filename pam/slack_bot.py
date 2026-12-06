@@ -13,6 +13,7 @@ Commands: recall <description> (the default), recent, status, help.
 
 import logging
 import threading
+import time
 
 from slack_bolt import App
 # websocket-client adapter: the built-in one got stuck in a BrokenPipe reconnect loop after the Mac slept
@@ -149,14 +150,107 @@ def build_app() -> App:
     return app
 
 
+class Watchdog:
+    """Keeps the Slack connection alive for good.
+
+    Every `every` seconds it checks the socket. It rebuilds the connection from
+    scratch when the socket is down on two checks in a row, when it keeps
+    flapping (half of the recent checks bad), or right after the Mac wakes from
+    sleep (a gap in the clock). If Slack stays unreachable for `alert_after`
+    seconds you get a macOS pop-up (Slack can't tell you Slack is down), and
+    another when it's back.
+    """
+
+    def __init__(self, make_handler, every: float = 30, alert_after: float = 600,
+                 alert=None, clock=time.monotonic, wall=time.time):
+        self.make_handler = make_handler
+        self.every, self.alert_after = every, alert_after
+        self.alert = alert or notify.macos
+        self.clock, self.wall = clock, wall
+        self.handler = None
+        self.recent: list[bool] = []
+        self.down_since: float | None = None
+        self.alerted = False
+        self.restarts = 0
+        self.last_wall = wall()
+
+    def connect(self) -> None:
+        if self.handler is not None:
+            try:
+                self.handler.close()
+            except Exception:  # an already-broken socket can fail to close
+                log.debug("closing old Slack handler failed", exc_info=True)
+        self.handler = self.make_handler()
+        self.handler.connect()  # returns at once; the client runs its own threads
+        self.recent.clear()
+
+    def connected(self) -> bool:
+        try:
+            return bool(self.handler and self.handler.client.is_connected())
+        except Exception:
+            return False
+
+    def check(self) -> None:
+        now_wall = self.wall()
+        woke = now_wall - self.last_wall > 3 * self.every
+        self.last_wall = now_wall
+        ok = self.connected()
+        self.recent = (self.recent + [ok])[-6:]
+        stuck = len(self.recent) >= 2 and not any(self.recent[-2:])
+        flapping = len(self.recent) == 6 and self.recent.count(False) >= 3
+        if woke or stuck or flapping:
+            why = "woke from sleep" if woke else "down" if stuck else "flapping"
+            log.warning("Slack connection %s; reconnecting from scratch", why)
+            self.restarts += 1
+            try:
+                self.connect()
+            except Exception:
+                log.exception("Slack reconnect failed; will retry")
+            ok = self.connected()
+
+        if ok:
+            if self.alerted:
+                self.alert("PAM is back on Slack", "The Slack bot reconnected and is answering again.")
+            self.down_since, self.alerted = None, False
+        else:
+            self.down_since = self.down_since or self.clock()
+            if not self.alerted and self.clock() - self.down_since >= self.alert_after:
+                mins = int(self.alert_after // 60)
+                self.alert("PAM can't reach Slack",
+                           f"The Slack bot has been disconnected for {mins}+ minutes. PAM keeps retrying; "
+                           "capture and pop-ups still work.")
+                self.alerted = True
+
+    def status(self) -> dict:
+        return {"connected": self.connected(), "restarts": self.restarts,
+                "down_for_s": int(self.clock() - self.down_since) if self.down_since else 0}
+
+    def run_forever(self) -> None:
+        try:
+            self.connect()
+        except Exception:
+            log.exception("first Slack connect failed; the watchdog will retry")
+        while True:
+            time.sleep(self.every)
+            try:
+                self.check()
+            except Exception:
+                log.exception("Slack watchdog check failed")
+
+
+watchdog: Watchdog | None = None
+
+
 def start_in_background() -> bool:
-    """Start the Slack bot on a daemon thread if both tokens are configured."""
+    """Start the Slack bot, kept alive by a watchdog thread, if both tokens are configured."""
+    global watchdog
     if not (config.SLACK_BOT_TOKEN and config.SLACK_APP_TOKEN):
         log.info("Slack not configured (PAM_SLACK_BOT_TOKEN / PAM_SLACK_APP_TOKEN); skipping")
         return False
     if not config.SLACK_ALLOWED_USERS:
         log.warning("PAM_SLACK_ALLOWED_USERS is empty: anyone who can message the bot can search your memory")
-    handler = SocketModeHandler(build_app(), config.SLACK_APP_TOKEN)
-    threading.Thread(target=handler.start, name="pam-slack", daemon=True).start()
-    log.info("Slack bot connected via Socket Mode")
+    app = build_app()
+    watchdog = Watchdog(lambda: SocketModeHandler(app, config.SLACK_APP_TOKEN))
+    threading.Thread(target=watchdog.run_forever, name="pam-slack", daemon=True).start()
+    log.info("Slack bot starting via Socket Mode (with watchdog)")
     return True
