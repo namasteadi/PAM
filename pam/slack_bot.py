@@ -15,7 +15,8 @@ import logging
 import threading
 
 from slack_bolt import App
-from slack_bolt.adapter.socket_mode import SocketModeHandler
+# websocket-client adapter: the built-in one got stuck in a BrokenPipe reconnect loop after the Mac slept
+from slack_bolt.adapter.socket_mode.websocket_client import SocketModeHandler
 
 import re
 
