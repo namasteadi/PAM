@@ -42,3 +42,19 @@ SLACK_BOT_TOKEN = _secret("PAM_SLACK_BOT_TOKEN")    # xoxb-...
 SLACK_APP_TOKEN = _secret("PAM_SLACK_APP_TOKEN")    # xapp-... (Socket Mode)
 # Only these Slack user IDs may query PAM. Your memory is private: keep this to yourself.
 SLACK_ALLOWED_USERS = {u.strip() for u in os.getenv("PAM_SLACK_ALLOWED_USERS", "").split(",") if u.strip()}
+
+# Agent loop (Phase 2). Similarities are 1 - cosine distance (higher = closer).
+AGENT_ENABLED = os.getenv("PAM_AGENT_ENABLED", "1") == "1"
+AGENT_EXCLUDE_HOURS = float(os.getenv("PAM_AGENT_EXCLUDE_HOURS", "24"))  # "before" means older than this
+AGENT_CANDIDATES = int(os.getenv("PAM_AGENT_CANDIDATES", "5"))           # how many past items to retrieve
+AGENT_JUDGE_TOP = int(os.getenv("PAM_AGENT_JUDGE_TOP", "2"))             # how many of those the model judges
+AGENT_MIN_SIMILARITY = float(os.getenv("PAM_AGENT_MIN_SIMILARITY", "0.55"))  # below this, don't even ask the judge
+NOTIFY_SCORE = float(os.getenv("PAM_NOTIFY_SCORE", "0.8"))               # judge score for a pop-up now
+DIGEST_SCORE = float(os.getenv("PAM_DIGEST_SCORE", "0.5"))               # judge score for the hourly digest
+NOTIFY_COOLDOWN_MIN = float(os.getenv("PAM_NOTIFY_COOLDOWN_MIN", "20"))  # at most one pop-up per this many minutes
+DIGEST_EVERY_MIN = float(os.getenv("PAM_DIGEST_EVERY_MIN", "60"))
+
+# Where pop-ups go: any of "macos", "slack" (comma-separated).
+NOTIFY_CHANNELS = {c.strip() for c in os.getenv("PAM_NOTIFY_CHANNELS", "macos,slack").split(",") if c.strip()}
+# Slack user who receives pop-ups; defaults to the first allowed user.
+SLACK_NOTIFY_USER = os.getenv("PAM_SLACK_NOTIFY_USER") or next(iter(sorted(SLACK_ALLOWED_USERS)), None)

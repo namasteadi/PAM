@@ -17,7 +17,9 @@ import threading
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
-from pam import config, db, events
+import re
+
+from pam import config, db, digest, events, notify
 
 log = logging.getLogger("pam.slack")
 
@@ -96,6 +98,21 @@ def build_app() -> App:
         if not allowed(event.get("user")):
             return
         say(answer(strip_mention(event.get("text", ""))), thread_ts=event.get("thread_ts") or event["ts"])
+
+    @app.action(re.compile(f"^{notify.FEEDBACK_ACTION}_(up|down)$"))
+    def on_feedback(ack, body, action, client):
+        ack()
+        if not allowed(body.get("user", {}).get("id")):
+            return
+        sid, value = (int(x) for x in action["value"].split(":"))
+        with db.connect() as conn:
+            digest.record_feedback(conn, sid, value)
+        # Replace this suggestion's buttons with a note, keep the rest of the message.
+        note = {"type": "context", "elements": [{"type": "mrkdwn",
+                "text": "👍 Thanks, marked useful" if value > 0 else "👎 Thanks, marked not useful"}]}
+        blocks = [note if b.get("block_id") == f"fb-{sid}" else b for b in body["message"]["blocks"]]
+        client.chat_update(channel=body["channel"]["id"], ts=body["message"]["ts"],
+                           text=body["message"].get("text", ""), blocks=blocks)
 
     @app.command("/pam")
     def on_slash(ack, command, respond):

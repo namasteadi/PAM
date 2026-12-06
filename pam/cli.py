@@ -12,6 +12,9 @@ def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    from pam import worker
+
+    worker.start()
     if not args.no_slack:
         from pam import slack_bot
 
@@ -40,6 +43,41 @@ def cmd_recall(args: argparse.Namespace) -> None:
         print()
 
 
+def cmd_suggestions(args: argparse.Namespace) -> None:
+    from pam import db
+
+    with db.connect() as conn:
+        rows = conn.execute(
+            """SELECT s.id, s.created_at, s.decision, s.score, s.feedback, e.title, p.title, s.reason, s.why
+               FROM suggestions s JOIN events e ON e.id = s.event_id
+               LEFT JOIN events p ON p.id = s.past_event_id
+               ORDER BY s.id DESC LIMIT %s""",
+            (args.limit,),
+        ).fetchall()
+    if not rows:
+        print("No suggestions yet.")
+    for sid, at, decision, score, fb, now_t, past_t, reason, why in rows:
+        mark = {1: " 👍", -1: " 👎"}.get(fb, "")
+        print(f"#{sid} {at.astimezone():%d %b %H:%M} {decision.upper():6} score={score if score is None else round(score, 2)}{mark}")
+        print(f"   now:  {now_t}\n   past: {past_t}\n   {reason}\n   ({why})\n")
+
+
+def cmd_feedback(args: argparse.Namespace) -> None:
+    from pam import db, digest
+
+    with db.connect() as conn:
+        ok = digest.record_feedback(conn, args.id, 1 if args.vote == "up" else -1)
+    print("Thanks, saved." if ok else f"No suggestion #{args.id}.")
+
+
+def cmd_digest(args: argparse.Namespace) -> None:
+    from pam import db, digest
+
+    with db.connect() as conn:
+        n = digest.send(conn)
+    print(f"Sent a digest with {n} item(s)." if n else "Nothing waiting for the digest.")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pam", description="Personal Assistant Memory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -56,6 +94,18 @@ def main(argv: list[str] | None = None) -> None:
     p_recall.add_argument("--source", choices=["browser", "git", "file", "terminal", "manual"])
     p_recall.add_argument("-v", "--verbose", action="store_true", help="show a text snippet")
     p_recall.set_defaults(func=cmd_recall)
+
+    p_sug = sub.add_parser("suggestions", help="what the agent decided recently, and why")
+    p_sug.add_argument("-n", "--limit", type=int, default=10)
+    p_sug.set_defaults(func=cmd_suggestions)
+
+    p_fb = sub.add_parser("feedback", help="rate a suggestion")
+    p_fb.add_argument("id", type=int)
+    p_fb.add_argument("vote", choices=["up", "down"])
+    p_fb.set_defaults(func=cmd_feedback)
+
+    p_dg = sub.add_parser("digest", help="send the digest of medium matches now")
+    p_dg.set_defaults(func=cmd_digest)
 
     args = parser.parse_args(argv)
     args.func(args)

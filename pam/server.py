@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from pam import db, events
+from pam import db, events, worker
 
 app = FastAPI(title="PAM", description="Personal Assistant Memory: local event intake")
 
@@ -54,6 +54,8 @@ def health() -> dict:
 @app.post("/events")
 def create_event(event: EventIn) -> EventOut:
     result = events.store_event(conn(), event.source, event.url, event.title, event.text)
+    if result.status == "stored":
+        worker.submit(result.id)  # the agent loop looks at it in the background
     return EventOut(status=result.status, id=result.id, reason=result.reason)
 
 

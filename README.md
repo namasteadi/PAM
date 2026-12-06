@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phase 0 (setup) and Phase 1 (browser memory + `pam recall`) are in place. The live "you've done this before" agent loop is next.
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-2 are in place: setup, browser memory with `pam recall`, and the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest.
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -110,7 +110,7 @@ cp .env.example .env
 
 ```bash
 createdb pam
-psql -d pam -f db/001_events.sql
+for f in db/*.sql; do psql -d pam -f "$f"; done
 ```
 
 ### 6. Check everything works
@@ -200,6 +200,34 @@ PAM_SLACK_ALLOWED_USERS=U01234567   # your member ID: Slack profile → ⋯ → 
 
 `PAM_SLACK_ALLOWED_USERS` matters: the bot only answers these people, so nobody else in the workspace can search your memory. Restart the server, and the log should show `Slack bot connected via Socket Mode`.
 
+### 5. "You've done this before" (the agent loop)
+
+Every page you capture also runs through a small agent loop in the background (`pam/agent.py`):
+
+1. **Retrieve**: find the closest past items in pgvector. Only items older than 24 hours count as "before", items already suggested are never offered again, and anything below a similarity of 0.55 is ignored.
+2. **Judge**: the local chat model reads the new page and the best two candidates and answers in strict JSON: `{useful, score, reason}`. Ollama's structured output (a JSON schema in `format=`) guarantees it parses.
+3. **Act**:
+   - score ≥ 0.8 and no pop-up in the last 20 minutes → **pop-up now**: a macOS notification plus a Slack DM with the link, the reason, and 👍/👎 buttons
+   - score ≥ 0.5 (or a strong match during the cooldown) → saved for the **hourly digest**, one Slack DM listing them
+   - otherwise → dropped
+4. **Learn**: every decision is stored in the `suggestions` table with the judge's score and reason, plus your 👍/👎 (from Slack or `pam feedback <id> up|down`).
+
+Look at what it decided and why:
+
+```bash
+uv run pam suggestions          # recent decisions, scores and reasons
+uv run pam feedback 12 up       # rate suggestion #12
+uv run pam digest               # send the digest now instead of waiting for the hour
+uv run python scripts/eval_judge.py   # the judge on 10 hand-made pairs: accuracy, parse rate, latency
+```
+
+Optional extras:
+
+- `brew install terminal-notifier` makes clicking a macOS pop-up open the old page (without it PAM uses a plain notification).
+- For the Slack 👍/👎 buttons, turn on **Interactivity & Shortcuts** in your Slack app settings (no URL needed with Socket Mode).
+
+All thresholds are settings (`PAM_NOTIFY_SCORE`, `PAM_DIGEST_SCORE`, `PAM_NOTIFY_COOLDOWN_MIN`, `PAM_AGENT_EXCLUDE_HOURS`, `PAM_NOTIFY_CHANNELS`, ...); see `pam/config.py`.
+
 ### Tests
 
 ```bash
@@ -217,20 +245,25 @@ pam/              Python package
   embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
   filters.py      secret redaction and short-page filter
   slack_bot.py    Slack bot over Socket Mode (recall, recent, status)
-  cli.py          `pam serve`, `pam recall`
+  agent.py        the agent loop: retrieve -> judge -> act, decisions saved to `suggestions`
+  judge.py        LLM-as-judge prompt with strict JSON output
+  notify.py       macOS notifications and Slack DMs with 👍/👎
+  digest.py       hourly digest and feedback
+  worker.py       background queue for the agent + digest scheduler
+  cli.py          `pam serve`, `recall`, `suggestions`, `feedback`, `digest`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
-scripts/          check_setup.py, install_launchd.sh (run the server at login)
+scripts/          check_setup.py, eval_judge.py, install_launchd.sh (run the server at login)
 tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```
 
 ## Roadmap
 
-- **Phase 0**: setup (Postgres, pgvector, Ollama, repo)
-- **Phase 1 (v1)**: Chrome capture + `recall "query"` semantic search
-- **Phase 2**: live "you've done this before" loop with judge, rate limit, feedback, hourly digest
+- **Phase 0** ✅: setup (Postgres, pgvector, Ollama, repo)
+- **Phase 1 (v1)** ✅: Chrome capture + `recall "query"` semantic search
+- **Phase 2** ✅: live "you've done this before" loop with judge, rate limit, feedback, hourly digest
 - **Phase 3**: git and folder sources
 - **Phase 4**: layered memory and retention
 - **Phase 5**: smarter agent (self-tuning thresholds, chat with your memory, tool use)

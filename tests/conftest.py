@@ -12,7 +12,7 @@ import pytest
 TEST_DB = os.getenv("PAM_TEST_DATABASE_URL", "postgresql://localhost:5432/pam_test")
 os.environ["PAM_DATABASE_URL"] = TEST_DB  # must happen before pam.config is imported
 
-SCHEMA = pathlib.Path(__file__).parent.parent / "db" / "001_events.sql"
+SCHEMAS = sorted((pathlib.Path(__file__).parent.parent / "db").glob("*.sql"))
 
 
 @pytest.fixture(scope="session")
@@ -23,7 +23,8 @@ def db_conn():
         admin.execute(f'DROP DATABASE IF EXISTS "{name}"')
         admin.execute(f'CREATE DATABASE "{name}"')
     with psycopg.connect(TEST_DB, autocommit=True) as c:
-        c.execute(SCHEMA.read_text())
+        for schema in SCHEMAS:
+            c.execute(schema.read_text())
 
     from pam import db
 
@@ -34,5 +35,5 @@ def db_conn():
 
 @pytest.fixture
 def clean_db(db_conn):
-    db_conn.execute("TRUNCATE events RESTART IDENTITY")
+    db_conn.execute("TRUNCATE events, suggestions RESTART IDENTITY")
     return db_conn
