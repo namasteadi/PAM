@@ -28,7 +28,9 @@ def macos(title: str, message: str, url: str | None = None) -> None:
             cmd = [tn, "-title", title, "-message", message, "-group", "pam", "-sound", "default"]
             if url and url.startswith("http"):
                 cmd += ["-open", url]
-            subprocess.run(cmd, check=False, timeout=10)
+            # Fire and forget: terminal-notifier can wait (e.g. on the first-run
+            # permission prompt), and the agent loop must never block on it.
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         else:
             def q(s: str) -> str:
                 return s.replace("\\", "\\\\").replace('"', '\\"')
