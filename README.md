@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-3 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, and memory of git commits, files in chosen folders and (optionally) terminal history.
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-4 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, memory of git commits, files in chosen folders and (optionally) terminal history, and layered memory (session summaries, daily notes and lasting facts).
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -259,6 +259,31 @@ PAM_TERMINAL_HISTORY=1           # in .env: import every hour
 
 Search any source with `pam recall`, or just one: `pam recall --source git "rate limiter"`.
 
+### 7. Layered memory (Phase 4)
+
+Raw captures are compressed into smaller, more meaningful layers by scheduled jobs inside `pam serve`, all run by the local model:
+
+| Layer | What | When | Kept |
+|---|---|---|---|
+| L0 `events` | every page, commit, file, terminal batch | as it happens | 90 days (`PAM_RETENTION_DAYS`) |
+| L1 `sessions` | 2-4 sentence summary of each 10-minute block, with project and topics | every 10 minutes | forever |
+| L2 `daily_notes` | the day by project, plus open threads | each evening at 21:05 (`PAM_DAILY_NOTE_HOUR`) | forever |
+| L3 `facts` | lasting facts: projects, tools, topics, people, preferences | weekly, Sunday 22:00 (`PAM_FACTS_WEEKDAY`) | forever, editable |
+
+Raw events are only deleted once a session summary covers them, and `pam recall` searches raw events and session summaries together, so old work stays findable after cleanup. Your 👍/👎 feedback is kept even when the events it refers to are deleted.
+
+```bash
+uv run pam today                 # today's daily note, written now (also: --yesterday)
+uv run pam facts                 # what PAM has learned about you
+uv run pam facts add tool pgvector "I use pgvector with HNSW indexes"   # your own fact, pinned
+uv run pam facts forget 12       # delete a fact
+uv run pam memory sessions       # run a job now: sessions | daily | facts | retention | all
+```
+
+In Slack, ask the bot `today`, `yesterday` or `facts`.
+
+The model always returns structured JSON (a schema per job) and PAM renders the markdown itself, so notes never come out garbled. Each call is capped in length and time and retried once, so a stuck generation can't hang a job.
+
 ### Tests
 
 ```bash
@@ -282,7 +307,9 @@ pam/              Python package
   digest.py       hourly digest and feedback
   worker.py       background queue for the agent + digest scheduler
   sources/        git commits (hook + backfill), folder watcher, terminal history
-  cli.py          `pam serve`, `recall`, `suggestions`, `feedback`, `digest`, `git`, `history`
+  memory.py       layered memory jobs: session summaries, daily notes, facts, retention
+  llm.py          one helper for typed JSON answers from the local model
+  cli.py          `pam serve`, `recall`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
@@ -297,7 +324,7 @@ tests/            pytest suite
 - **Phase 1 (v1)** ✅: Chrome capture + `recall "query"` semantic search
 - **Phase 2** ✅: live "you've done this before" loop with judge, rate limit, feedback, hourly digest
 - **Phase 3** ✅: git, folder and terminal sources
-- **Phase 4**: layered memory and retention
+- **Phase 4** ✅: layered memory and retention
 - **Phase 5**: smarter agent (self-tuning thresholds, chat with your memory, tool use)
 - **Phase 6**: Slack / Notion / Calendar sources
 

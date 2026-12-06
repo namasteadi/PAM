@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "python-dotenv>=1.2.4",
     "slack-bolt>=1.31.0",
+    "tzlocal>=5.4.5",
     "uvicorn[standard]>=0.55.0",
     "watchdog>=7.1.1",
 ]

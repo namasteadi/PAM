@@ -26,7 +26,7 @@ def cmd_recall(args: argparse.Namespace) -> None:
     from pam import db, events
 
     with db.connect() as conn:
-        hits = events.search(conn, " ".join(args.query), limit=args.limit, source=args.source)
+        hits = events.search_memory(conn, " ".join(args.query), limit=args.limit, source=args.source)
     if not hits:
         print("No memories yet. Browse some allowlisted pages with the extension on.")
         return
@@ -38,7 +38,7 @@ def cmd_recall(args: argparse.Namespace) -> None:
         print(f"   {when} · {match}% match · {h.source}")
         if h.url:
             print(f"   {h.url}")
-        if args.verbose:
+        if args.verbose or h.source == "session":
             print(f"   {h.snippet.replace(chr(10), ' ')}…")
         print()
 
@@ -103,6 +103,59 @@ def cmd_history(args: argparse.Namespace) -> None:
     print(f"stored {stored} hour(s) of terminal history, skipped {skipped}")
 
 
+def cmd_memory(args: argparse.Namespace) -> None:
+    from datetime import date
+
+    from pam import db, memory
+
+    with db.connect() as conn:
+        if args.job in ("sessions", "all"):
+            print(f"sessions: wrote {memory.summarise_sessions(conn, max_blocks=args.max_blocks)}")
+        if args.job in ("daily", "all"):
+            if args.date:
+                note = memory.write_daily_note(conn, date.fromisoformat(args.date))
+                print(note or "No sessions that day.")
+            else:
+                print(f"daily notes: wrote {memory.write_daily_notes(conn)}")
+        if args.job in ("facts", "all"):
+            added, updated = memory.update_facts(conn)
+            print(f"facts: {added} added, {updated} updated")
+        if args.job == "retention":
+            print(f"retention: deleted {memory.apply_retention(conn)} raw events")
+
+
+def cmd_today(args: argparse.Namespace) -> None:
+    from datetime import date, timedelta
+
+    from pam import db, memory
+
+    day = date.today() - timedelta(days=1 if args.yesterday else 0)
+    with db.connect() as conn:
+        memory.summarise_sessions(conn)
+        note = memory.write_daily_note(conn, day)
+    print(note or "Nothing captured that day yet.")
+
+
+def cmd_facts(args: argparse.Namespace) -> None:
+    from pam import db, memory
+
+    with db.connect() as conn:
+        if args.facts_cmd == "add":
+            print(f"saved fact #{memory.add_fact(conn, args.kind, args.subject, ' '.join(args.statement))} (pinned)")
+            return
+        if args.facts_cmd == "forget":
+            n = conn.execute("DELETE FROM facts WHERE id = %s", (args.id,)).rowcount
+            print("forgotten" if n else f"no fact #{args.id}")
+            return
+        rows = conn.execute(
+            "SELECT id, kind, subject, statement, last_seen, pinned FROM facts ORDER BY kind, subject"
+        ).fetchall()
+    if not rows:
+        print("No facts yet. They are distilled weekly from daily notes (or run: pam memory facts).")
+    for fid, kind, subject, statement, last_seen, pinned in rows:
+        print(f"#{fid} [{kind}] {subject}{' 📌' if pinned else ''}: {statement}  (last seen {last_seen:%d %b})")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pam", description="Personal Assistant Memory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -116,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     p_recall = sub.add_parser("recall", help="search your memory by meaning")
     p_recall.add_argument("query", nargs="+", help="describe what you're looking for")
     p_recall.add_argument("-n", "--limit", type=int, default=5)
-    p_recall.add_argument("--source", choices=["browser", "git", "file", "terminal", "manual"])
+    p_recall.add_argument("--source", choices=["browser", "git", "file", "terminal", "manual", "session"])
     p_recall.add_argument("-v", "--verbose", action="store_true", help="show a text snippet")
     p_recall.set_defaults(func=cmd_recall)
 
@@ -149,6 +202,26 @@ def main(argv: list[str] | None = None) -> None:
     p_hist = sub.add_parser("history", help="import terminal history (zsh), one event per hour")
     p_hist.add_argument("--days", type=float, default=7)
     p_hist.set_defaults(func=cmd_history)
+
+    p_mem = sub.add_parser("memory", help="run a layered-memory job now")
+    p_mem.add_argument("job", choices=["sessions", "daily", "facts", "retention", "all"])
+    p_mem.add_argument("--date", help="for daily: write the note for this YYYY-MM-DD")
+    p_mem.add_argument("--max-blocks", type=int, default=None, help="for sessions: how many blocks this run")
+    p_mem.set_defaults(func=cmd_memory)
+
+    p_today = sub.add_parser("today", help="today's daily note, written now")
+    p_today.add_argument("--yesterday", action="store_true")
+    p_today.set_defaults(func=cmd_today)
+
+    p_facts = sub.add_parser("facts", help="lasting facts PAM keeps about you")
+    facts_sub = p_facts.add_subparsers(dest="facts_cmd")
+    f = facts_sub.add_parser("add", help="add or correct a fact yourself (pinned)")
+    f.add_argument("kind", choices=["project", "tool", "topic", "person", "preference", "other"])
+    f.add_argument("subject")
+    f.add_argument("statement", nargs="+")
+    f = facts_sub.add_parser("forget", help="delete a fact")
+    f.add_argument("id", type=int)
+    p_facts.set_defaults(func=cmd_facts)
 
     args = parser.parse_args(argv)
     args.func(args)

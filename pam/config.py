@@ -71,3 +71,10 @@ WATCH_SETTLE_SECONDS = float(os.getenv("PAM_WATCH_SETTLE_SECONDS", "10"))  # wai
 # Terminal history import (Phase 3, optional, off by default).
 TERMINAL_HISTORY = os.getenv("PAM_TERMINAL_HISTORY", "0") == "1"
 HISTFILE = os.path.expanduser(os.getenv("PAM_HISTFILE", os.getenv("HISTFILE", "~/.zsh_history")))
+
+# Layered memory (Phase 4)
+SESSION_MINUTES = int(os.getenv("PAM_SESSION_MINUTES", "10"))        # L1 block length
+SESSION_MAX_BLOCKS_PER_RUN = int(os.getenv("PAM_SESSION_MAX_BLOCKS", "30"))  # catch up gently on a backlog
+DAILY_NOTE_HOUR = int(os.getenv("PAM_DAILY_NOTE_HOUR", "21"))          # local time, 0-23
+FACTS_WEEKDAY = os.getenv("PAM_FACTS_WEEKDAY", "sun")                  # day of the weekly facts job
+RETENTION_DAYS = int(os.getenv("PAM_RETENTION_DAYS", "90"))            # raw events older than this are deleted

@@ -28,6 +28,8 @@ HELP = (
     "• `recall <describe the page>`: find past pages by meaning (just typing a description works too)\n"
     "• `recent`: the last 5 things captured\n"
     "• `status`: how much is in memory and when the last capture was\n"
+    "• `today` / `yesterday`: your daily note\n"
+    "• `facts`: what PAM has learned about you and your projects\n"
     "Ask in a DM, with an @mention, or with `/pam`."
 )
 
@@ -42,7 +44,14 @@ def _fmt_hits(query: str, hits: list[events.Hit]) -> str:
         title = (h.title or "(untitled)").replace("|", "¦").replace(">", "›")
         link = f"<{h.url}|{title}>" if h.url and h.url.startswith("http") else title
         lines.append(f"{i}. {link}  ·  {when}  ·  {match}% match")
+        if h.source == "session":
+            lines.append(f"    _{h.snippet}_")
     return "\n".join(lines)
+
+
+def _md_to_slack(md: str) -> str:
+    """Slack doesn't render markdown headings; turn "## X" into bold lines."""
+    return re.sub(r"^#{1,6}\s*(.+)$", r"*\1*", md, flags=re.M)
 
 
 def answer(text: str) -> str:
@@ -67,10 +76,24 @@ def answer(text: str) -> str:
             return "*Recently captured:*\n" + "\n".join(
                 f"• <{u}|{t or '(untitled)'}>  ·  {c.astimezone().strftime('%a %d %b, %H:%M')}" for t, u, c in rows
             )
+        if cmd in ("today", "yesterday"):
+            from datetime import date, timedelta
+
+            from pam import memory
+
+            memory.summarise_sessions(conn)
+            day = date.today() - timedelta(days=1 if cmd == "yesterday" else 0)
+            note = memory.write_daily_note(conn, day)
+            return f"*{cmd.capitalize()}, {day:%a %d %b}*\n{_md_to_slack(note)}" if note else "Nothing captured that day yet."
+        if cmd == "facts":
+            rows = conn.execute("SELECT kind, subject, statement FROM facts ORDER BY kind, subject").fetchall()
+            if not rows:
+                return "No lasting facts yet. PAM distils them weekly from your daily notes."
+            return "*What PAM knows about you:*\n" + "\n".join(f"• *{s}* ({k}): {st}" for k, s, st in rows)
         query = rest.strip() if cmd in ("recall", "find", "search") else text
         if not query:
             return "What should I look for? Try `recall postgres vector indexes`."
-        return _fmt_hits(query, events.search(conn, query, limit=5))
+        return _fmt_hits(query, events.search_memory(conn, query, limit=5))
 
 
 def build_app() -> App:

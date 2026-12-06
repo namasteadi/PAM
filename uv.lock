@@ -351,6 +351,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "python-dotenv" },
     { name = "slack-bolt" },
+    { name = "tzlocal" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "watchdog" },
 ]
@@ -371,6 +372,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "slack-bolt", specifier = ">=1.31.0" },
+    { name = "tzlocal", specifier = ">=5.4.5" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
     { name = "watchdog", specifier = ">=7.1.1" },
 ]

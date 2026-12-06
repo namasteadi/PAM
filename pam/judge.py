@@ -5,14 +5,11 @@ We pass a JSON schema to Ollama (`format=`), which constrains the model's output
 so it always parses, and validate it again with pydantic.
 """
 
-import json
-import time
 from dataclasses import dataclass
 
-import ollama
 from pydantic import BaseModel, Field
 
-from pam import config
+from pam import llm
 
 MAX_CHARS = 1500  # per item; the judge only needs the gist
 
@@ -54,21 +51,6 @@ def _render(label: str, item: Item) -> str:
     return f"{head}\nText: {item.text[:MAX_CHARS]}"
 
 
-_client = ollama.Client(host=config.OLLAMA_HOST)
-
-
 def judge(now: Item, past: Item, model: str | None = None) -> tuple[Verdict, float]:
     """Return the verdict and how long the model took, in seconds."""
-    start = time.monotonic()
-    resp = _client.chat(
-        model=model or config.CHAT_MODEL,
-        messages=[
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past)},
-        ],
-        format=Verdict.model_json_schema(),
-        think=False,
-        options={"temperature": 0},
-    )
-    verdict = Verdict.model_validate(json.loads(resp.message.content))
-    return verdict, time.monotonic() - start
+    return llm.ask(SYSTEM, _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past), Verdict, model)

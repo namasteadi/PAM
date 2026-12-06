@@ -100,3 +100,23 @@ def search(conn: psycopg.Connection, query: str, limit: int = 5, source: str | N
         {"q": qvec, "source": source, "limit": limit},
     ).fetchall()
     return [Hit(*r) for r in rows]
+
+
+def search_memory(conn: psycopg.Connection, query: str, limit: int = 5, source: str | None = None) -> list[Hit]:
+    """Search raw events (L0) and session summaries (L1) together.
+
+    Summaries survive after raw events are deleted, so old work stays findable.
+    """
+    hits = search(conn, query, limit=limit, source=source)
+    if source in (None, "session"):
+        qvec = embed.embed_query(query)
+        rows = conn.execute(
+            """SELECT id, started_at, project, summary, embedding <=> %(q)s AS distance
+               FROM sessions WHERE embedding IS NOT NULL ORDER BY distance LIMIT %(limit)s""",
+            {"q": qvec, "limit": limit},
+        ).fetchall()
+        for sid, started, project, summary, dist in rows:
+            title = f"Work session {started.astimezone():%d %b %H:%M}" + (f" · {project}" if project else "")
+            hits.append(Hit(-sid, "session", None, title, started, dist, summary))
+    hits.sort(key=lambda h: h.distance)
+    return hits[:limit]
