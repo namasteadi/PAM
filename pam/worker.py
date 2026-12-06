@@ -19,7 +19,7 @@ _started = False
 
 
 def submit(event_id: int) -> None:
-    if config.AGENT_ENABLED and _started:
+    if config.AGENT_ENABLED:
         _queue.put(event_id)
 
 
@@ -50,6 +50,21 @@ def start() -> None:
     threading.Thread(target=_loop, name="pam-agent", daemon=True).start()
     sched = BackgroundScheduler(daemon=True)
     sched.add_job(_digest_job, "interval", minutes=config.DIGEST_EVERY_MIN, id="digest")
+
+    if config.WATCH_DIRS:
+        from pam.sources.watch import FolderWatcher
+
+        FolderWatcher(config.WATCH_DIRS, on_stored=submit).start()
+    if config.TERMINAL_HISTORY:
+        from pam.sources import terminal
+
+        def _history_job() -> None:
+            try:
+                terminal.import_history(since_days=2)
+            except Exception:
+                log.exception("terminal history import failed")
+
+        sched.add_job(_history_job, "interval", minutes=60, id="terminal-history")
     sched.start()
     _started = True
     log.info("agent loop and %s-minute digest started", config.DIGEST_EVERY_MIN)

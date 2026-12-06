@@ -26,13 +26,35 @@ class Hit:
     snippet: str
 
 
-def store_event(conn: psycopg.Connection, source: str, url: str | None, title: str | None, text: str) -> StoreResult:
-    """Observe -> filter -> embed -> save. Returns what happened and why."""
-    text = filters.normalize_whitespace(text)
-    if filters.too_short(text):
-        return StoreResult("skipped", reason=f"text shorter than {config.MIN_TEXT_CHARS} chars")
+# Commits and terminal batches are short but meaningful; pages need more text.
+MIN_CHARS_BY_SOURCE = {"git": 40, "terminal": 40}
 
-    if url:
+
+def store_event(
+    conn: psycopg.Connection,
+    source: str,
+    url: str | None,
+    title: str | None,
+    text: str,
+    created_at: datetime | None = None,
+    once: bool = False,
+) -> StoreResult:
+    """Observe -> filter -> embed -> save. Returns what happened and why.
+
+    created_at: when it happened, if not now (e.g. importing old commits).
+    once: the URL names something that never changes (a commit), so skip it
+          if it was ever stored, not just in the last few minutes.
+    """
+    text = filters.normalize_whitespace(text)
+    min_chars = MIN_CHARS_BY_SOURCE.get(source, config.MIN_TEXT_CHARS)
+    if len(text) < min_chars:
+        return StoreResult("skipped", reason=f"text shorter than {min_chars} chars")
+
+    if url and once:
+        seen = conn.execute("SELECT id FROM events WHERE url = %s LIMIT 1", (url,)).fetchone()
+        if seen:
+            return StoreResult("skipped", id=seen[0], reason="already stored")
+    elif url:
         recent = conn.execute(
             "SELECT id FROM events WHERE url = %s AND created_at > now() - make_interval(mins => %s) LIMIT 1",
             (url, config.DEDUP_MINUTES),
@@ -45,8 +67,9 @@ def store_event(conn: psycopg.Connection, source: str, url: str | None, title: s
     vector = embed.embed_document(title, text)
 
     row = conn.execute(
-        "INSERT INTO events (source, url, title, text, embedding) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-        (source, url, title, text, vector),
+        "INSERT INTO events (source, url, title, text, embedding, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, coalesce(%s, now())) RETURNING id",
+        (source, url, title, text, vector, created_at),
     ).fetchone()
     return StoreResult("stored", id=row[0])
 

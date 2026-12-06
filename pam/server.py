@@ -3,6 +3,7 @@
 Run with: uv run pam serve
 """
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import FastAPI
@@ -37,6 +38,8 @@ class EventIn(BaseModel):
     url: str | None = Field(default=None, max_length=4000)
     title: str | None = Field(default=None, max_length=1000)
     text: str = Field(max_length=2_000_000)
+    created_at: datetime | None = None   # when it happened, if not now
+    once: bool = False                   # URL names something immutable (e.g. a commit)
 
 
 class EventOut(BaseModel):
@@ -53,7 +56,9 @@ def health() -> dict:
 
 @app.post("/events")
 def create_event(event: EventIn) -> EventOut:
-    result = events.store_event(conn(), event.source, event.url, event.title, event.text)
+    result = events.store_event(
+        conn(), event.source, event.url, event.title, event.text, created_at=event.created_at, once=event.once
+    )
     if result.status == "stored":
         worker.submit(result.id)  # the agent loop looks at it in the background
     return EventOut(status=result.status, id=result.id, reason=result.reason)

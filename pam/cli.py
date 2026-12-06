@@ -78,6 +78,31 @@ def cmd_digest(args: argparse.Namespace) -> None:
     print(f"Sent a digest with {n} item(s)." if n else "Nothing waiting for the digest.")
 
 
+def cmd_git(args: argparse.Namespace) -> None:
+    from pam.sources import git
+
+    if args.git_cmd == "capture":
+        r = git.capture(args.repo, args.rev)
+        print(r.get("status"), r.get("reason") or f"event #{r.get('id')}")
+    elif args.git_cmd == "install-hook":
+        for repo in args.repos:
+            print(f"{repo}: {git.install_hook(repo)}")
+    elif args.git_cmd == "uninstall-hook":
+        for repo in args.repos:
+            print(f"{repo}: {git.uninstall_hook(repo)}")
+    elif args.git_cmd == "backfill":
+        for repo in args.repos:
+            stored, skipped = git.backfill(repo, since=args.since)
+            print(f"{repo}: stored {stored} commit(s), skipped {skipped}")
+
+
+def cmd_history(args: argparse.Namespace) -> None:
+    from pam.sources import terminal
+
+    stored, skipped = terminal.import_history(since_days=args.days)
+    print(f"stored {stored} hour(s) of terminal history, skipped {skipped}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pam", description="Personal Assistant Memory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -106,6 +131,24 @@ def main(argv: list[str] | None = None) -> None:
 
     p_dg = sub.add_parser("digest", help="send the digest of medium matches now")
     p_dg.set_defaults(func=cmd_digest)
+
+    p_git = sub.add_parser("git", help="remember git commits")
+    git_sub = p_git.add_subparsers(dest="git_cmd", required=True)
+    g = git_sub.add_parser("capture", help="send one commit (the hook runs this)")
+    g.add_argument("--repo", default=".")
+    g.add_argument("--rev", default="HEAD")
+    for name, help_ in (("install-hook", "capture every new commit in these repos"),
+                        ("uninstall-hook", "stop capturing commits in these repos")):
+        g = git_sub.add_parser(name, help=help_)
+        g.add_argument("repos", nargs="+")
+    g = git_sub.add_parser("backfill", help="import past commits (no pop-ups)")
+    g.add_argument("repos", nargs="+")
+    g.add_argument("--since", default="90 days ago")
+    p_git.set_defaults(func=cmd_git)
+
+    p_hist = sub.add_parser("history", help="import terminal history (zsh), one event per hour")
+    p_hist.add_argument("--days", type=float, default=7)
+    p_hist.set_defaults(func=cmd_history)
 
     args = parser.parse_args(argv)
     args.func(args)

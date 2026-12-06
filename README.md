@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-2 are in place: setup, browser memory with `pam recall`, and the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest.
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-3 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, and memory of git commits, files in chosen folders and (optionally) terminal history.
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -228,6 +228,37 @@ Optional extras:
 
 All thresholds are settings (`PAM_NOTIFY_SCORE`, `PAM_DIGEST_SCORE`, `PAM_NOTIFY_COOLDOWN_MIN`, `PAM_AGENT_EXCLUDE_HOURS`, `PAM_NOTIFY_CHANNELS`, ...); see `pam/config.py`.
 
+### 6. Code, files and terminal (Phase 3)
+
+Browser pages are only part of your work. PAM can also remember:
+
+**Git commits.** Install a post-commit hook in the repos you want remembered. It runs in the background after each commit and never blocks or fails a commit. If a repo already has a post-commit hook, PAM's lines are added to it rather than replacing it.
+
+```bash
+uv run pam git install-hook ~/code/my-app ~/code/other-repo
+uv run pam git backfill ~/code/my-app --since "90 days ago"   # import past commits (no pop-ups for old work)
+uv run pam git uninstall-hook ~/code/my-app
+```
+
+Each commit is stored with the repo, branch, message, changed files and a trimmed diff (lockfiles and minified files left out), linked to the commit on GitHub/GitLab when the repo has such a remote. Secrets in diffs are redacted like everything else.
+
+**Files in folders you choose.** Set folders in `.env` and restart the server:
+
+```bash
+PAM_WATCH_DIRS=~/notes,~/code/my-app/docs
+```
+
+Text and code files (`.md`, `.txt`, `.py`, `.ts`, ... see `PAM_WATCH_EXTS`) are captured once they stop changing for 10 seconds. Hidden folders, `.git`, `node_modules`, virtualenvs and build folders are skipped, as are files over 300 KB and binary files.
+
+**Terminal history (optional, off by default).** One event per hour of zsh commands, with trivial ones (`ls`, `cd`, ...) dropped and secrets redacted. It needs timestamps in your history, so add `setopt EXTENDED_HISTORY` to `~/.zshrc` first (older lines without timestamps are ignored). Then either import by hand or turn on the hourly import:
+
+```bash
+uv run pam history --days 7      # one-off import
+PAM_TERMINAL_HISTORY=1           # in .env: import every hour
+```
+
+Search any source with `pam recall`, or just one: `pam recall --source git "rate limiter"`.
+
 ### Tests
 
 ```bash
@@ -250,7 +281,8 @@ pam/              Python package
   notify.py       macOS notifications and Slack DMs with 👍/👎
   digest.py       hourly digest and feedback
   worker.py       background queue for the agent + digest scheduler
-  cli.py          `pam serve`, `recall`, `suggestions`, `feedback`, `digest`
+  sources/        git commits (hook + backfill), folder watcher, terminal history
+  cli.py          `pam serve`, `recall`, `suggestions`, `feedback`, `digest`, `git`, `history`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
@@ -264,7 +296,7 @@ tests/            pytest suite
 - **Phase 0** ✅: setup (Postgres, pgvector, Ollama, repo)
 - **Phase 1 (v1)** ✅: Chrome capture + `recall "query"` semantic search
 - **Phase 2** ✅: live "you've done this before" loop with judge, rate limit, feedback, hourly digest
-- **Phase 3**: git and folder sources
+- **Phase 3** ✅: git, folder and terminal sources
 - **Phase 4**: layered memory and retention
 - **Phase 5**: smarter agent (self-tuning thresholds, chat with your memory, tool use)
 - **Phase 6**: Slack / Notion / Calendar sources

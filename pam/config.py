@@ -58,3 +58,16 @@ DIGEST_EVERY_MIN = float(os.getenv("PAM_DIGEST_EVERY_MIN", "60"))
 NOTIFY_CHANNELS = {c.strip() for c in os.getenv("PAM_NOTIFY_CHANNELS", "macos,slack").split(",") if c.strip()}
 # Slack user who receives pop-ups; defaults to the first allowed user.
 SLACK_NOTIFY_USER = os.getenv("PAM_SLACK_NOTIFY_USER") or next(iter(sorted(SLACK_ALLOWED_USERS)), None)
+
+# Folder watcher (Phase 3): comma-separated folders; empty = off.
+WATCH_DIRS = [os.path.expanduser(d.strip()) for d in os.getenv("PAM_WATCH_DIRS", "").split(",") if d.strip()]
+WATCH_EXTS = {e.strip().lower() for e in os.getenv(
+    "PAM_WATCH_EXTS",
+    ".md,.markdown,.txt,.rst,.org,.py,.js,.ts,.tsx,.jsx,.go,.rs,.java,.kt,.swift,.rb,.sql,.sh,.toml,.yaml,.yml",
+).split(",") if e.strip()}
+WATCH_MAX_BYTES = int(os.getenv("PAM_WATCH_MAX_BYTES", str(300_000)))
+WATCH_SETTLE_SECONDS = float(os.getenv("PAM_WATCH_SETTLE_SECONDS", "10"))  # wait until a file stops changing
+
+# Terminal history import (Phase 3, optional, off by default).
+TERMINAL_HISTORY = os.getenv("PAM_TERMINAL_HISTORY", "0") == "1"
+HISTFILE = os.path.expanduser(os.getenv("PAM_HISTFILE", os.getenv("HISTFILE", "~/.zsh_history")))
