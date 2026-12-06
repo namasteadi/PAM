@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font: 13px/1.4 -apple-system, system-ui, sans-serif; width: 300px; margin: 12px; color: #1a202c; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+    .muted { color: #718096; }
+    .status { padding: 6px 8px; border-radius: 6px; background: #f7fafc; }
+    .ok { color: #2f855a; } .err { color: #c53030; }
+    button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #cbd5e0; background: #fff; cursor: pointer; }
+    button.primary { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+    textarea { width: 100%; box-sizing: border-box; height: 110px; font: 12px ui-monospace, monospace; }
+    details { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>PAM</h1>
+  <div id="server" class="muted">Checking server…</div>
+  <div class="status" id="page"></div>
+  <div class="row">
+    <button id="toggleSite"></button>
+    <button id="pause"></button>
+  </div>
+  <details>
+    <summary>Allowlist (one site per line)</summary>
+    <textarea id="allowlist"></textarea>
+    <div class="row"><button id="saveList">Save</button><span id="saved" class="muted"></span></div>
+    <div class="row"><label class="muted">Server <input id="serverUrl" size="24" /></label></div>
+  </details>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

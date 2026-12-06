@@ -4,12 +4,17 @@ version = "0.1.0"
 description = "Personal Assistant Memory: a local-first agent that remembers your work and nudges you when you repeat it."
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.165.2",
     "numpy>=2.5.5",
     "ollama>=0.6.5",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.55.0",
 ]
+
+[project.scripts]
+pam = "pam.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -17,3 +22,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["pam"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

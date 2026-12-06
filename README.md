@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phase 0 (setup) is in place; the agent itself comes next.
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phase 0 (setup) and Phase 1 (browser memory + `pam recall`) are in place. The live "you've done this before" agent loop is next.
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -121,12 +121,63 @@ uv run python scripts/check_setup.py
 
 You should see `ok` lines for Python, the chat model, the embedding model, pgvector and a nearest-neighbour query, then `All Phase 0 checks passed.`
 
+## Using PAM (Phase 1: browser memory + recall)
+
+### 1. Start the local server
+
+```bash
+uv run pam serve
+```
+
+It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`). Leave it running in a terminal tab; the extension sends pages to it. Check it with `curl http://127.0.0.1:8765/health`.
+
+### 2. Load the Chrome extension
+
+1. Open `chrome://extensions` in Chrome.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension/` folder of this repo.
+4. Pin **PAM capture** from the puzzle-piece menu so you can see its badge.
+
+What it does:
+
+- On sites in your **allowlist** it reads the page's main text (with Mozilla's Readability, so no menus or ads) a couple of seconds after the page settles, and posts URL, title and text to the local server. A green ✓ on the icon means the page was saved.
+- Everything else is ignored. The starter allowlist is developer sites (github.com, stackoverflow.com, developer.mozilla.org, docs.python.org, en.wikipedia.org, news.ycombinator.com). A site entry also covers its subdomains.
+- Click the icon to **allow or remove the current site**, **pause** capture (badge shows `II`), or edit the allowlist.
+- Mail, banking, payments, health, password-manager and sign-in sites are **never** captured, even if allowlisted. Incognito tabs are never captured.
+
+The server then cleans each page before saving it: pages under 200 characters are skipped, the same URL is stored at most once per 30 minutes, and anything that looks like an API key, token, private key or `password: ...` is replaced with `[REDACTED]`.
+
+### 3. Search your memory
+
+```bash
+uv run pam recall "that article about vector indexes in postgres"
+uv run pam recall -n 10 -v "rate limiting design"   # more results, with snippets
+```
+
+Results are ranked by meaning (embedding similarity), not by keywords, so describe the page in your own words. The same search is available at `GET /recall?q=...`.
+
+### Tests
+
+```bash
+uv run pytest
+```
+
+The tests create a separate `pam_test` database and need Postgres and Ollama running.
+
 ## Project layout
 
 ```
-pam/              Python package (config so far)
+pam/              Python package
+  server.py       FastAPI app: POST /events, GET /recall, GET /health
+  events.py       store an event (filter, redact, embed, insert) and semantic search
+  embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
+  filters.py      secret redaction and short-page filter
+  cli.py          `pam serve`, `pam recall`
+  config.py       settings from environment / .env
 db/               SQL schema files, run in order
+extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
 scripts/          Helper scripts (check_setup.py)
+tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```
 

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "PAM capture",
+  "version": "0.1.0",
+  "description": "Sends the main text of pages on sites you allow to your local PAM server. Nothing leaves your machine.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["vendor/Readability.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "PAM" }
+}
