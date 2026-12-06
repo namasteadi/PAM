@@ -7,8 +7,15 @@ from pam import config
 
 
 def cmd_serve(args: argparse.Namespace) -> None:
+    import logging
+
     import uvicorn
 
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if not args.no_slack:
+        from pam import slack_bot
+
+        slack_bot.start_in_background()
     uvicorn.run("pam.server:app", host=config.HOST, port=args.port, reload=args.reload)
 
 
@@ -40,6 +47,7 @@ def main(argv: list[str] | None = None) -> None:
     p_serve = sub.add_parser("serve", help="run the local capture server")
     p_serve.add_argument("--port", type=int, default=config.PORT)
     p_serve.add_argument("--reload", action="store_true", help="restart on code changes (development)")
+    p_serve.add_argument("--no-slack", action="store_true", help="don't start the Slack bot")
     p_serve.set_defaults(func=cmd_serve)
 
     p_recall = sub.add_parser("recall", help="search your memory by meaning")

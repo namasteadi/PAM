@@ -1,0 +1,121 @@
+"""Ask PAM from Slack.
+
+Uses Slack's Socket Mode: the bot opens an outgoing websocket to Slack, so it
+runs on your Mac with no public URL. Your memory stays in your local database;
+only the results you ask for (titles, links, dates) are posted to Slack.
+
+Ways to ask:
+  - DM the bot:            recall postgres vector indexes
+  - mention it anywhere:   @PAM recall postgres vector indexes
+  - slash command:         /pam recall postgres vector indexes
+Commands: recall <description> (the default), recent, status, help.
+"""
+
+import logging
+import threading
+
+from slack_bolt import App
+from slack_bolt.adapter.socket_mode import SocketModeHandler
+
+from pam import config, db, events
+
+log = logging.getLogger("pam.slack")
+
+HELP = (
+    "*PAM: ask your memory*\n"
+    "• `recall <describe the page>`: find past pages by meaning (just typing a description works too)\n"
+    "• `recent`: the last 5 things captured\n"
+    "• `status`: how much is in memory and when the last capture was\n"
+    "Ask in a DM, with an @mention, or with `/pam`."
+)
+
+
+def _fmt_hits(query: str, hits: list[events.Hit]) -> str:
+    if not hits:
+        return f"Nothing in memory matches “{query}” yet."
+    lines = [f"*Closest matches for* “{query}”:"]
+    for i, h in enumerate(hits, 1):
+        when = h.created_at.astimezone().strftime("%a %d %b, %H:%M")
+        match = max(0, round((1 - h.distance) * 100))
+        title = (h.title or "(untitled)").replace("|", "¦").replace(">", "›")
+        link = f"<{h.url}|{title}>" if h.url and h.url.startswith("http") else title
+        lines.append(f"{i}. {link}  ·  {when}  ·  {match}% match")
+    return "\n".join(lines)
+
+
+def answer(text: str) -> str:
+    """Turn one message into one reply. Pure function of the text, easy to test."""
+    text = text.strip()
+    word, _, rest = text.partition(" ")
+    cmd = word.lower()
+
+    if cmd in ("", "help", "?"):
+        return HELP
+    with db.connect() as conn:
+        if cmd == "status":
+            n, last = conn.execute("SELECT count(*), max(created_at) FROM events").fetchone()
+            when = last.astimezone().strftime("%a %d %b, %H:%M") if last else "never"
+            return f"{n} items in memory. Last capture: {when}."
+        if cmd == "recent":
+            rows = conn.execute(
+                "SELECT title, url, created_at FROM events ORDER BY created_at DESC LIMIT 5"
+            ).fetchall()
+            if not rows:
+                return "Nothing captured yet."
+            return "*Recently captured:*\n" + "\n".join(
+                f"• <{u}|{t or '(untitled)'}>  ·  {c.astimezone().strftime('%a %d %b, %H:%M')}" for t, u, c in rows
+            )
+        query = rest.strip() if cmd in ("recall", "find", "search") else text
+        if not query:
+            return "What should I look for? Try `recall postgres vector indexes`."
+        return _fmt_hits(query, events.search(conn, query, limit=5))
+
+
+def build_app() -> App:
+    app = App(token=config.SLACK_BOT_TOKEN)
+
+    def allowed(user_id: str | None) -> bool:
+        return not config.SLACK_ALLOWED_USERS or user_id in config.SLACK_ALLOWED_USERS
+
+    def strip_mention(text: str) -> str:
+        # "<@U123> recall x" -> "recall x"
+        return text.split(">", 1)[1] if text.startswith("<@") and ">" in text else text
+
+    @app.event("message")
+    def on_dm(event, say):
+        # Only plain DMs to the bot; ignore edits, bot messages and channel chatter.
+        if event.get("channel_type") != "im" or event.get("subtype") or event.get("bot_id"):
+            return
+        if not allowed(event.get("user")):
+            say("Sorry, this PAM only answers its owner.")
+            return
+        say(answer(event.get("text", "")))
+
+    @app.event("app_mention")
+    def on_mention(event, say):
+        if not allowed(event.get("user")):
+            return
+        say(answer(strip_mention(event.get("text", ""))), thread_ts=event.get("thread_ts") or event["ts"])
+
+    @app.command("/pam")
+    def on_slash(ack, command, respond):
+        ack()
+        if not allowed(command.get("user_id")):
+            respond("Sorry, this PAM only answers its owner.")
+            return
+        respond(answer(command.get("text", "")))  # only you see slash-command replies
+
+    return app
+
+
+def start_in_background() -> bool:
+    """Start the Slack bot on a daemon thread if both tokens are configured."""
+    if not (config.SLACK_BOT_TOKEN and config.SLACK_APP_TOKEN):
+        log.info("Slack not configured (PAM_SLACK_BOT_TOKEN / PAM_SLACK_APP_TOKEN); skipping")
+        return False
+    if not config.SLACK_ALLOWED_USERS:
+        log.warning("PAM_SLACK_ALLOWED_USERS is empty: anyone who can message the bot can search your memory")
+    handler = SocketModeHandler(build_app(), config.SLACK_APP_TOKEN)
+    threading.Thread(target=handler.start, name="pam-slack", daemon=True).start()
+    log.info("Slack bot connected via Socket Mode")
+    return True

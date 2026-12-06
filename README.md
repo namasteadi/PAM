@@ -125,11 +125,15 @@ You should see `ok` lines for Python, the chat model, the embedding model, pgvec
 
 ### 1. Start the local server
 
+Run it in the background, starting at every login and restarting if it stops:
+
 ```bash
-uv run pam serve
+scripts/install_launchd.sh
 ```
 
-It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`). Leave it running in a terminal tab; the extension sends pages to it. Check it with `curl http://127.0.0.1:8765/health`.
+Or run it in a terminal tab while you try things out: `uv run pam serve`.
+
+It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`). Check it with `curl http://127.0.0.1:8765/health`. Background logs go to `~/Library/Logs/pam/server.log`. After changing code or `.env`, restart it with `launchctl kickstart -k gui/$(id -u)/ai.pam.server`; remove it with `scripts/install_launchd.sh uninstall`.
 
 ### 2. Load the Chrome extension
 
@@ -156,6 +160,46 @@ uv run pam recall -n 10 -v "rate limiting design"   # more results, with snippet
 
 Results are ranked by meaning (embedding similarity), not by keywords, so describe the page in your own words. The same search is available at `GET /recall?q=...`.
 
+### 4. Ask PAM from Slack (optional)
+
+A Slack bot can answer the same searches, so you don't need a terminal. It uses **Socket Mode**: the bot runs inside `pam serve` on your Mac and opens an outgoing connection to Slack, so there's no public URL and no hosting. Your memory stays in your local database; **only the results you ask for (page titles, links and dates) are posted to Slack.**
+
+In Slack:
+
+- DM the bot: `recall postgres vector indexes` (or just type the description)
+- Mention it in a channel: `@PAM recall postgres vector indexes` (replies in a thread)
+- Slash command: `/pam recall postgres vector indexes` (only you see the reply)
+- Other commands: `recent`, `status`, `help`
+
+**Set up the Slack app** at [api.slack.com/apps](https://api.slack.com/apps) (create one "from scratch", or use an existing bot):
+
+1. **Socket Mode**: turn it on. Create an app-level token with the `connections:write` scope and copy it (`xapp-...`).
+2. **OAuth & Permissions → Bot Token Scopes**: add `chat:write`, `app_mentions:read`, `im:history` and `commands`.
+3. **Event Subscriptions**: turn on, then under *Subscribe to bot events* add `app_mention` and `message.im`.
+4. **Slash Commands**: create `/pam` with the description "Search your PAM memory". No request URL is needed in Socket Mode.
+5. **App Home**: under *Show Tabs*, turn on the Messages tab and tick *Allow users to send Slash commands and messages from the messages tab*.
+6. **Install App**: (re)install to your workspace and copy the Bot User OAuth Token (`xoxb-...`).
+
+**Give PAM the tokens**, without putting them in the repo. Keep each token in a private file and point `.env` at it:
+
+```bash
+mkdir -p ~/.config/pam && chmod 700 ~/.config/pam
+pbpaste > ~/.config/pam/slack-app-token   # after copying the xapp- token
+# copy the xoxb- token, then:
+pbpaste > ~/.config/pam/slack-bot-token
+chmod 600 ~/.config/pam/slack-*-token
+```
+
+Then in `.env`:
+
+```bash
+PAM_SLACK_BOT_TOKEN_FILE=~/.config/pam/slack-bot-token
+PAM_SLACK_APP_TOKEN_FILE=~/.config/pam/slack-app-token
+PAM_SLACK_ALLOWED_USERS=U01234567   # your member ID: Slack profile → ⋯ → Copy member ID
+```
+
+`PAM_SLACK_ALLOWED_USERS` matters: the bot only answers these people, so nobody else in the workspace can search your memory. Restart the server, and the log should show `Slack bot connected via Socket Mode`.
+
 ### Tests
 
 ```bash
@@ -172,11 +216,12 @@ pam/              Python package
   events.py       store an event (filter, redact, embed, insert) and semantic search
   embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
   filters.py      secret redaction and short-page filter
+  slack_bot.py    Slack bot over Socket Mode (recall, recent, status)
   cli.py          `pam serve`, `pam recall`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
-scripts/          Helper scripts (check_setup.py)
+scripts/          check_setup.py, install_launchd.sh (run the server at login)
 tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```
