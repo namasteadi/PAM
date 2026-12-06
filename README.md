@@ -223,7 +223,7 @@ uv run python scripts/eval_judge.py   # the judge on 10 hand-made pairs: accurac
 
 Optional extras:
 
-- `brew install terminal-notifier` makes clicking a macOS pop-up open the old page (without it PAM uses a plain notification). Then allow it in **System Settings → Notifications → terminal-notifier**; until you do, macOS silently drops its pop-ups and PAM falls back to the plain notification. Set its alert style to **Banners** or **Alerts** so pop-ups appear on screen; otherwise they only land in Notification Center (click the clock in the menu bar).
+- `brew install terminal-notifier` makes clicking a macOS pop-up open the old page (without it PAM uses a plain notification). Then allow it in **System Settings → Notifications → terminal-notifier**; until you do, macOS silently drops its pop-ups and PAM falls back to the plain notification. Make sure **Desktop** is ticked and pick an alert style: **Temporary** (a banner that slides away) or **Persistent** (stays until you click). On older macOS these are called Banners and Alerts. Without Desktop, pop-ups only land in Notification Center (click the clock in the menu bar).
 - For the Slack 👍/👎 buttons, turn on **Interactivity & Shortcuts** in your Slack app settings (no URL needed with Socket Mode).
 
 All thresholds are settings (`PAM_NOTIFY_SCORE`, `PAM_DIGEST_SCORE`, `PAM_NOTIFY_COOLDOWN_MIN`, `PAM_AGENT_EXCLUDE_HOURS`, `PAM_NOTIFY_CHANNELS`, ...); see `pam/config.py`.
