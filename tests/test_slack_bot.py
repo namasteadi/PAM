@@ -19,8 +19,36 @@ def test_answer_commands(clean_db):
     first = reply.splitlines()[1]
     assert first.startswith("1. <https://example.com/pgvector|")
 
-    # Plain text with no command word is treated as a recall query.
-    assert "example.com/marathon" in slack_bot.answer("getting ready for a long running race").splitlines()[1]
+    # Plain questions go to the chat agent; command words answer instantly.
+    assert not slack_bot.is_command("what did I read about vector search?")
+    assert slack_bot.is_command("recall long running race") and slack_bot.is_command("Tuning")
+    assert "How PAM decides" in slack_bot.answer("tuning")
+
+
+def test_vote_of_reactions():
+    from pam.slack_bot import vote_of
+
+    assert vote_of("+1") == vote_of("thumbsup") == vote_of("+1::skin-tone-4") == 1
+    assert vote_of("-1") == vote_of("thumbsdown") == -1
+    assert vote_of("tada") is None
+
+
+def test_reaction_rates_every_suggestion_in_the_message(clean_db, monkeypatch):
+    from pam import events, notify, slack_bot
+
+    notes = []
+    monkeypatch.setattr(notify, "note", notes.append)
+    e = events.store_event(clean_db, "manual", None, "x", "some text " * 30).id
+    ids = [clean_db.execute(
+        "INSERT INTO suggestions (event_id, past_event_id, similarity, useful, score, decision, slack_channel, slack_ts) "
+        "VALUES (%s, %s, 0.7, true, 0.6, 'digest', 'D1', '111.1') RETURNING id", (e, e)).fetchone()[0]
+        for _ in range(2)]
+
+    assert slack_bot.rate_message(clean_db, "D1", "111.1", -1) == ids
+    assert [r[0] for r in clean_db.execute("SELECT feedback FROM suggestions ORDER BY id")] == [-1, -1]
+    slack_bot.rate_message(clean_db, "D1", "111.1", -1, removed=True)
+    assert [r[0] for r in clean_db.execute("SELECT feedback FROM suggestions ORDER BY id")] == [None, None]
+    assert slack_bot.rate_message(clean_db, "D1", "999.9", 1) == []
 
 
 class _FakeClient:

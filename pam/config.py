@@ -78,3 +78,11 @@ SESSION_MAX_BLOCKS_PER_RUN = int(os.getenv("PAM_SESSION_MAX_BLOCKS", "30"))  # c
 DAILY_NOTE_HOUR = int(os.getenv("PAM_DAILY_NOTE_HOUR", "21"))          # local time, 0-23
 FACTS_WEEKDAY = os.getenv("PAM_FACTS_WEEKDAY", "sun")                  # day of the weekly facts job
 RETENTION_DAYS = int(os.getenv("PAM_RETENTION_DAYS", "90"))            # raw events older than this are deleted
+
+# Smarter agent (Phase 5)
+# Self-tuning alerts: the values above are the starting point; your 👍/👎 then move them (see tuning.py).
+AUTOTUNE = os.getenv("PAM_AUTOTUNE", "1") == "1"
+TUNE_EVERY_RATINGS = int(os.getenv("PAM_TUNE_EVERY_RATINGS", "3"))   # re-check after this many new ratings
+# Chat with your memory: the model may call tools up to this many rounds before it must answer.
+CHAT_MAX_STEPS = int(os.getenv("PAM_CHAT_MAX_STEPS", "6"))
+CHAT_HISTORY_MIN = int(os.getenv("PAM_CHAT_HISTORY_MIN", "30"))     # forget a conversation after this idle time

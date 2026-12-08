@@ -9,7 +9,8 @@ function so you can read, test and change it on its own.
   3. Judge     ask the local model whether the best few would actually help
   4. Act       strong + no recent pop-up -> notify now; medium -> hourly digest;
                weak -> drop. Every decision is written to `suggestions`.
-  5. Learn     your 👍/👎 is stored on the suggestion (used for tuning later)
+  5. Learn     your 👍/👎 is stored on the suggestion, and tuning.py nudges
+               the thresholds used in steps 2 and 4 (Phase 5)
 """
 
 import logging
@@ -18,7 +19,7 @@ from datetime import datetime
 
 import psycopg
 
-from pam import config, judge, notify
+from pam import config, judge, notify, tuning
 
 log = logging.getLogger("pam.agent")
 
@@ -62,7 +63,9 @@ def load_event(conn: psycopg.Connection, event_id: int) -> Event | None:
 
 # --- 2. Retrieve -------------------------------------------------------------
 
-def retrieve(conn: psycopg.Connection, event: Event) -> list[Candidate]:
+def retrieve(conn: psycopg.Connection, event: Event, min_similarity: float | None = None) -> list[Candidate]:
+    if min_similarity is None:
+        min_similarity = tuning.current(conn).min_similarity
     rows = conn.execute(
         """
         SELECT id, url, title, text, created_at, 1 - (embedding <=> %(v)s) AS similarity
@@ -85,7 +88,7 @@ def retrieve(conn: psycopg.Connection, event: Event) -> list[Candidate]:
             "k": config.AGENT_CANDIDATES,
         },
     ).fetchall()
-    return [Candidate(*r) for r in rows if r[5] >= config.AGENT_MIN_SIMILARITY]
+    return [Candidate(*r) for r in rows if r[5] >= min_similarity]
 
 
 # --- 3. Judge ----------------------------------------------------------------
@@ -115,10 +118,12 @@ def recently_notified(conn: psycopg.Connection) -> bool:
     return row is not None
 
 
-def decide(conn: psycopg.Connection, verdict: judge.Verdict) -> tuple[str, str]:
-    if not verdict.useful or verdict.score < config.DIGEST_SCORE:
+def decide(conn: psycopg.Connection, verdict: judge.Verdict,
+           t: tuning.Thresholds | None = None) -> tuple[str, str]:
+    t = t or tuning.current(conn)
+    if not verdict.useful or verdict.score < t.digest_score:
         return "drop", f"judge said not useful enough (score {verdict.score:.2f})"
-    if verdict.score >= config.NOTIFY_SCORE:
+    if verdict.score >= t.notify_score:
         if recently_notified(conn):
             return "digest", f"strong match but a pop-up was shown in the last {config.NOTIFY_COOLDOWN_MIN:.0f} min"
         return "notify", f"strong match (score {verdict.score:.2f})"
@@ -143,17 +148,20 @@ def process_event(conn: psycopg.Connection, event_id: int, send: bool = True) ->
     if event is None:
         return Outcome("drop", "event not found")
 
-    candidates = retrieve(conn, event)
+    t = tuning.current(conn)
+    candidates = retrieve(conn, event, t.min_similarity)
     if not candidates:
         # Not recorded: most pages have no close past match, and that's normal.
-        log.info("event #%s: no past item above similarity %.2f", event.id, config.AGENT_MIN_SIMILARITY)
+        log.info("event #%s: no past item above similarity %.2f", event.id, t.min_similarity)
         return Outcome("drop", "no similar past items")
 
     past, verdict, secs = judge_best(event, candidates)
-    decision, why = decide(conn, verdict)
+    decision, why = decide(conn, verdict, t)
     sid = record(conn, event, past, verdict, decision, why, secs)
     log.info("event #%s -> %s (suggestion #%s): %s", event.id, decision, sid, why)
 
     if decision == "notify" and send:
-        notify.suggestion(sid, past.title, past.url, past.created_at, verdict.reason)
+        posted = notify.suggestion(sid, past.title, past.url, past.created_at, verdict.reason)
+        if posted:
+            conn.execute("UPDATE suggestions SET slack_channel = %s, slack_ts = %s WHERE id = %s", (*posted, sid))
     return Outcome(decision, why, sid, past, verdict)

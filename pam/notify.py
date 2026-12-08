@@ -1,4 +1,9 @@
-"""Show suggestions to you: a macOS notification and/or a Slack DM with 👍/👎 buttons."""
+"""Show suggestions to you: a macOS notification and/or a Slack DM.
+
+In Slack you can rate an alert with its 👍/👎 buttons or by reacting 👍/👎 to
+the message (PAM pre-adds both reactions, so it's one tap). Ratings tune the
+alert thresholds (tuning.py).
+"""
 
 import logging
 import os
@@ -82,27 +87,52 @@ def slack_link(title: str | None, url: str | None) -> str:
     return f"<{url}|{t}>" if url and url.startswith("http") else t
 
 
-def suggestion(suggestion_id: int, title: str | None, url: str | None, when: datetime, reason: str) -> None:
-    """A strong match: pop up now."""
+def _post(client, **kwargs) -> tuple[str, str] | None:
+    """Post, then add 👍 and 👎 so rating is one tap. Returns (channel, ts) for reaction lookups."""
+    resp = client.chat_postMessage(channel=config.SLACK_NOTIFY_USER, unfurl_links=False, **kwargs)
+    channel, ts = resp["channel"], resp["ts"]
+    for name in ("+1", "-1"):
+        try:
+            client.reactions_add(channel=channel, timestamp=ts, name=name)
+        except Exception:
+            log.debug("could not pre-add :%s:", name, exc_info=True)
+    return channel, ts
+
+
+def note(message: str) -> None:
+    """A plain note to you in Slack (e.g. "PAM tuned its alerts")."""
+    if "slack" in config.NOTIFY_CHANNELS and (client := _slack_client()):
+        try:
+            client.chat_postMessage(channel=config.SLACK_NOTIFY_USER, text=message, unfurl_links=False)
+        except Exception:
+            log.exception("Slack note failed")
+
+
+def suggestion(suggestion_id: int, title: str | None, url: str | None, when: datetime,
+               reason: str) -> tuple[str, str] | None:
+    """A strong match: pop up now. Returns the Slack (channel, ts) if posted there."""
     if "macos" in config.NOTIFY_CHANNELS:
         macos(f"PAM: you did something similar on {_when(when)}", f"{title or url}\n{reason}", url)
     if "slack" in config.NOTIFY_CHANNELS and (client := _slack_client()):
         text = f"🧠 *You did something similar on {_when(when)}:* {slack_link(title, url)}\n{reason}"
         try:
-            client.chat_postMessage(
-                channel=config.SLACK_NOTIFY_USER,
+            return _post(
+                client,
                 text=f"You did something similar on {_when(when)}: {title}",
                 blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": text}}, feedback_buttons(suggestion_id)],
-                unfurl_links=False,
             )
         except Exception:
             log.exception("Slack notification failed")
+    return None
 
 
-def digest(items: list[dict]) -> None:
-    """Medium matches, batched. items: suggestion_id, title, url, created_at, reason, now_title."""
+def digest(items: list[dict]) -> tuple[str, str] | None:
+    """Medium matches, batched. items: suggestion_id, title, url, created_at, reason, now_title.
+
+    A 👍/👎 reaction on the digest message rates every item in it; the buttons rate one item.
+    """
     if not items:
-        return
+        return None
     n = len(items)
     if "macos" in config.NOTIFY_CHANNELS:
         macos("PAM digest", f"{n} past item{'s' if n > 1 else ''} related to what you worked on this hour. See Slack.")
@@ -114,8 +144,10 @@ def digest(items: list[dict]) -> None:
                 f"{slack_link(it['title'], it['url'])} · {_when(it['created_at'])}\n"
                 f"_while reading {it['now_title'] or 'a page'}:_ {it['reason']}"}})
             blocks.append(feedback_buttons(it["suggestion_id"]))
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn",
+                       "text": "Rate one item with its buttons, or react 👍/👎 to this message to rate them all."}]})
         try:
-            client.chat_postMessage(channel=config.SLACK_NOTIFY_USER, text=f"PAM digest: {n} items",
-                                    blocks=blocks, unfurl_links=False)
+            return _post(client, text=f"PAM digest: {n} items", blocks=blocks)
         except Exception:
             log.exception("Slack digest failed")
+    return None

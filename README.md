@@ -162,20 +162,21 @@ Results are ranked by meaning (embedding similarity), not by keywords, so descri
 
 ### 4. Ask PAM from Slack (optional)
 
-A Slack bot can answer the same searches, so you don't need a terminal. It uses **Socket Mode**: the bot runs inside `pam serve` on your Mac and opens an outgoing connection to Slack, so there's no public URL and no hosting. Your memory stays in your local database; **only the results you ask for (page titles, links and dates) are posted to Slack.**
+A Slack bot can answer the same searches, and (Phase 5) chat with your memory, so you don't need a terminal. It uses **Socket Mode**: the bot runs inside `pam serve` on your Mac and opens an outgoing connection to Slack, so there's no public URL and no hosting. Your memory stays in your local database; **only the results you ask for (page titles, links and dates) are posted to Slack.**
 
 In Slack:
 
-- DM the bot: `recall postgres vector indexes` (or just type the description)
-- Mention it in a channel: `@PAM recall postgres vector indexes` (replies in a thread)
+- DM the bot a question: _what did I learn about pgvector last week?_ (see [Chat with your memory](#8-chat-with-your-memory-and-self-tuning-alerts-phase-5))
+- DM the bot a quick search: `recall postgres vector indexes`
+- Mention it in a channel: `@PAM what was I doing on Tuesday?` (replies in a thread)
 - Slash command: `/pam recall postgres vector indexes` (only you see the reply)
-- Other commands: `recent`, `status`, `help`
+- Other commands: `recent`, `status`, `today`, `facts`, `tuning`, `new`, `help`
 
 **Set up the Slack app** at [api.slack.com/apps](https://api.slack.com/apps) (create one "from scratch", or use an existing bot):
 
 1. **Socket Mode**: turn it on. Create an app-level token with the `connections:write` scope and copy it (`xapp-...`).
-2. **OAuth & Permissions → Bot Token Scopes**: add `chat:write`, `app_mentions:read`, `im:history` and `commands`.
-3. **Event Subscriptions**: turn on, then under *Subscribe to bot events* add `app_mention` and `message.im`.
+2. **OAuth & Permissions → Bot Token Scopes**: add `chat:write`, `app_mentions:read`, `im:history`, `commands`, `reactions:read` and `reactions:write`.
+3. **Event Subscriptions**: turn on, then under *Subscribe to bot events* add `app_mention`, `message.im`, `reaction_added` and `reaction_removed` (the last two let you rate alerts with a 👍/👎 reaction).
 4. **Slash Commands**: create `/pam` with the description "Search your PAM memory". No request URL is needed in Socket Mode.
 5. **App Home**: under *Show Tabs*, turn on the Messages tab and tick *Allow users to send Slash commands and messages from the messages tab*.
 6. **Install App**: (re)install to your workspace and copy the Bot User OAuth Token (`xoxb-...`).
@@ -228,7 +229,7 @@ Optional extras:
 - `brew install terminal-notifier` makes clicking a macOS pop-up open the old page (without it PAM uses a plain notification). Then allow it in **System Settings → Notifications → terminal-notifier**; until you do, macOS silently drops its pop-ups and PAM falls back to the plain notification. Make sure **Desktop** is ticked and pick an alert style: **Temporary** (a banner that slides away) or **Persistent** (stays until you click). On older macOS these are called Banners and Alerts. Without Desktop, pop-ups only land in Notification Center (click the clock in the menu bar).
 - For the Slack 👍/👎 buttons, turn on **Interactivity & Shortcuts** in your Slack app settings (no URL needed with Socket Mode).
 
-All thresholds are settings (`PAM_NOTIFY_SCORE`, `PAM_DIGEST_SCORE`, `PAM_NOTIFY_COOLDOWN_MIN`, `PAM_AGENT_EXCLUDE_HOURS`, `PAM_NOTIFY_CHANNELS`, ...); see `pam/config.py`.
+All thresholds are settings and are only the starting point: from Phase 5 your ratings move them (see below). The settings are (`PAM_NOTIFY_SCORE`, `PAM_DIGEST_SCORE`, `PAM_NOTIFY_COOLDOWN_MIN`, `PAM_AGENT_EXCLUDE_HOURS`, `PAM_NOTIFY_CHANNELS`, ...); see `pam/config.py`.
 
 ### 6. Code, files and terminal (Phase 3)
 
@@ -286,6 +287,46 @@ In Slack, ask the bot `today`, `yesterday` or `facts`.
 
 The model always returns structured JSON (a schema per job) and PAM renders the markdown itself, so notes never come out garbled. Each call is capped in length and time and retried once, so a stuck generation can't hang a job.
 
+### 8. Chat with your memory and self-tuning alerts (Phase 5)
+
+**Chat.** Ask the Slack bot (or `uv run pam ask "..."`) a question in plain words:
+
+- _what did I find out about pgvector HNSW settings?_
+- _what was I doing yesterday afternoon?_ → then _and the day before?_
+- _which repos have I committed to this week?_
+
+This is a hand-written **tool-calling loop** (`pam/chat.py`). The local model can't see your database; it gets five tools and decides which to call:
+
+| Tool | What it returns |
+|---|---|
+| `search_memory(query, source?)` | closest pages, commits, files and session summaries, with ids, links and dates |
+| `read_item(id)` | the full text of one result |
+| `daily_note(day)` | the note for a day (today's is written on demand) |
+| `activity(days_back, project?)` | 10-minute session summaries, newest first |
+| `facts(subject?)` | lasting facts about you and your projects |
+
+PAM runs each call against local Postgres, hands the result back to the model, and repeats (up to `PAM_CHAT_MAX_STEPS`, default 6) until the model answers. The Slack reply ends with a small trace of what it looked at, e.g. `search_memory("pgvector hnsw") → read_item(412) · 18s`, so you can see the agent think. Follow-ups in the same DM (or thread) remember the last few turns for 30 minutes; say `new` to start over. Simple commands (`recall`, `recent`, `today`, ...) skip the model and answer instantly. Everything runs on your Mac; only the final answer goes to Slack.
+
+The chat model must support tool calling in Ollama (Qwen 3.x does).
+
+**Alerts that tune themselves.** Rate any alert with its 👍/👎 buttons, or just react 👍/👎 to the Slack message (PAM pre-adds both reactions, so it's one tap; a reaction on a digest rates every item in it). After every 3 new ratings (`PAM_TUNE_EVERY_RATINGS`), `pam/tuning.py` looks at your recent ratings per tier and nudges one knob at a time by a small step:
+
+| Knob | Starts at | Raised when | Lowered when |
+|---|---|---|---|
+| pop-up score | `PAM_NOTIFY_SCORE` | under 60% of recent pop-ups got 👍 | over 80% did |
+| digest score | `PAM_DIGEST_SCORE` | under 40% of digest items got 👍 | over 70% did |
+| similarity floor | `PAM_AGENT_MIN_SIMILARITY` | alerts close to the floor are mostly 👎 | they're mostly 👍 |
+
+Each tier needs at least 4 ratings before it moves; scores move 0.05 and the floor 0.02 per step, within fixed bounds, and the digest always stays at least 0.1 below pop-ups. It's plain counting, no model. Every change is saved in the `tuning` table with a reason, and PAM tells you in Slack, e.g. _"1 of your last 5 pop-ups got 👍, so stricter: 0.70 → 0.75"_.
+
+```bash
+uv run pam tuning            # current thresholds and recent changes (Slack: `tuning`)
+uv run pam tuning --now      # re-check your ratings now
+PAM_AUTOTUNE=0               # in .env: turn self-tuning off and use the .env values as-is
+```
+
+If you set up the database before Phase 5, apply the new schema: `psql -d pam -f db/004_tuning.sql`.
+
 ### Tests
 
 ```bash
@@ -302,7 +343,9 @@ pam/              Python package
   events.py       store an event (filter, redact, embed, insert) and semantic search
   embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
   filters.py      secret redaction and short-page filter
-  slack_bot.py    Slack bot over Socket Mode (recall, recent, status)
+  slack_bot.py    Slack bot over Socket Mode: chat, commands, 👍/👎 buttons and reactions
+  chat.py         chat with your memory: tool-calling loop over local tools
+  tuning.py       self-tuning alert thresholds from your ratings
   agent.py        the agent loop: retrieve -> judge -> act, decisions saved to `suggestions`
   judge.py        LLM-as-judge prompt with strict JSON output
   notify.py       macOS notifications and Slack DMs with 👍/👎
@@ -311,7 +354,7 @@ pam/              Python package
   sources/        git commits (hook + backfill), folder watcher, terminal history
   memory.py       layered memory jobs: session summaries, daily notes, facts, retention
   llm.py          one helper for typed JSON answers from the local model
-  cli.py          `pam serve`, `recall`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`
+  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
@@ -327,7 +370,7 @@ tests/            pytest suite
 - **Phase 2** ✅: live "you've done this before" loop with judge, rate limit, feedback, hourly digest
 - **Phase 3** ✅: git, folder and terminal sources
 - **Phase 4** ✅: layered memory and retention
-- **Phase 5**: smarter agent (self-tuning thresholds, chat with your memory, tool use)
+- **Phase 5** ✅: smarter agent (self-tuning thresholds, chat with your memory, tool use)
 - **Phase 6**: Slack / Notion / Calendar sources
 
 Tasks are tracked in Linear (project per phase).

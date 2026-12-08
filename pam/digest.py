@@ -27,16 +27,26 @@ def pending(conn: psycopg.Connection) -> list[dict]:
 def send(conn: psycopg.Connection) -> int:
     items = pending(conn)
     if items:
-        notify.digest(items)
-        conn.execute("UPDATE suggestions SET digest_sent_at = now() WHERE id = ANY(%s)",
-                     ([i["suggestion_id"] for i in items],))
+        posted = notify.digest(items)
+        channel, ts = posted or (None, None)
+        conn.execute("UPDATE suggestions SET digest_sent_at = now(), slack_channel = %s, slack_ts = %s "
+                     "WHERE id = ANY(%s)", (channel, ts, [i["suggestion_id"] for i in items]))
         log.info("digest sent with %d items", len(items))
     return len(items)
 
 
-def record_feedback(conn: psycopg.Connection, suggestion_id: int, value: int) -> bool:
+def record_feedback(conn: psycopg.Connection, suggestion_id: int, value: int | None) -> bool:
+    """value: 1 = 👍, -1 = 👎, None = take the rating back."""
     row = conn.execute(
-        "UPDATE suggestions SET feedback = %s, feedback_at = now() WHERE id = %s RETURNING id",
-        (value, suggestion_id),
+        "UPDATE suggestions SET feedback = %s, feedback_at = CASE WHEN %s::int IS NULL THEN NULL ELSE now() END "
+        "WHERE id = %s RETURNING id",
+        (value, value, suggestion_id),
     ).fetchone()
     return row is not None
+
+
+def suggestions_for_message(conn: psycopg.Connection, channel: str, ts: str) -> list[int]:
+    """Which suggestions a Slack message showed (one for a pop-up, several for a digest)."""
+    rows = conn.execute("SELECT id FROM suggestions WHERE slack_channel = %s AND slack_ts = %s ORDER BY id",
+                        (channel, ts)).fetchall()
+    return [r[0] for r in rows]

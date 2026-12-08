@@ -156,6 +156,25 @@ def cmd_facts(args: argparse.Namespace) -> None:
         print(f"#{fid} [{kind}] {subject}{' 📌' if pinned else ''}: {statement}  (last seen {last_seen:%d %b})")
 
 
+def cmd_ask(args: argparse.Namespace) -> None:
+    from pam import chat, db
+
+    with db.connect() as conn:
+        ans = chat.ask(conn, " ".join(args.question))
+    print(ans.text)
+    if ans.steps:
+        print(f"\n(looked at: {ans.trace()} · {ans.seconds:.0f}s)")
+
+
+def cmd_tuning(args: argparse.Namespace) -> None:
+    from pam import db, tuning
+
+    with db.connect() as conn:
+        if args.now:
+            print(tuning.retune(conn, force=True) or "No change.")
+        print(tuning.report(conn).replace("*", ""))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pam", description="Personal Assistant Memory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -172,6 +191,14 @@ def main(argv: list[str] | None = None) -> None:
     p_recall.add_argument("--source", choices=["browser", "git", "file", "terminal", "manual", "session"])
     p_recall.add_argument("-v", "--verbose", action="store_true", help="show a text snippet")
     p_recall.set_defaults(func=cmd_recall)
+
+    p_ask = sub.add_parser("ask", help="ask your memory a question (chat agent with tools)")
+    p_ask.add_argument("question", nargs="+")
+    p_ask.set_defaults(func=cmd_ask)
+
+    p_tune = sub.add_parser("tuning", help="alert thresholds and how your ratings changed them")
+    p_tune.add_argument("--now", action="store_true", help="re-check your ratings now")
+    p_tune.set_defaults(func=cmd_tuning)
 
     p_sug = sub.add_parser("suggestions", help="what the agent decided recently, and why")
     p_sug.add_argument("-n", "--limit", type=int, default=10)
