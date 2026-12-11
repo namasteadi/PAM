@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from tzlocal import get_localzone_name
 
-from pam import config, embed, llm
+from pam import compress, config, embed, llm
 
 log = logging.getLogger("pam.memory")
 
@@ -49,11 +49,30 @@ def _block_start(ts: datetime) -> datetime:
     return ts.replace(minute=ts.minute - ts.minute % minutes, second=0, microsecond=0)
 
 
+MAX_EVENTS_PER_BLOCK = 40  # a very busy block is summarised from its first 40 events
+
+
 def _render_events(rows) -> str:
-    lines = []
-    for _, source, url, title, text, created_at in rows:
-        snippet = " ".join(text.split())[:500]
-        lines.append(f"[{created_at.astimezone():%H:%M}] ({source}) {title or url or ''}\n  {snippet}")
+    """The prompt for one block. rows: (id, source, url, title, text, created_at, embedding).
+
+    With PAM_COMPRESS on, near-copies (the same page or file saved again and again)
+    are dropped first, and each event keeps only the sentences that relate to what
+    the block is about, instead of its first 500 characters.
+    """
+    if not config.COMPRESS:
+        items = rows[:MAX_EVENTS_PER_BLOCK]
+        snippets = [" ".join(r[4].split())[:500] for r in items]
+        dropped = 0
+    else:
+        keep = compress.dedup([r[6] for r in rows], config.COMPRESS_DUP_SIM)
+        items = [rows[i] for i in keep][:MAX_EVENTS_PER_BLOCK]
+        dropped = len(rows) - len(keep)
+        topic = " ".join(r[3] or "" for r in items)
+        snippets = [" ".join(compress.extract(r[4], f"{r[3] or ''} {topic}", config.COMPRESS_EVENT_CHARS).split())
+                    for r in items]
+    lines = [f"[{r[5].astimezone():%H:%M}] ({r[1]}) {r[3] or r[2] or ''}\n  {snip}" for r, snip in zip(items, snippets)]
+    if dropped:
+        lines.append(f"({dropped} more near-identical item(s) in this block were left out)")
     return "\n".join(lines)
 
 
@@ -62,7 +81,7 @@ def summarise_sessions(conn: psycopg.Connection, now: datetime | None = None,
     """Summarise every finished 10-minute block that has unsummarised events. Returns sessions written."""
     now = now or local_now()
     rows = conn.execute(
-        "SELECT id, source, url, title, text, created_at FROM events "
+        "SELECT id, source, url, title, text, created_at, embedding FROM events "
         "WHERE session_id IS NULL ORDER BY created_at"
     ).fetchall()
     blocks: dict[datetime, list] = defaultdict(list)
@@ -75,8 +94,7 @@ def summarise_sessions(conn: psycopg.Connection, now: datetime | None = None,
         end = start + block_len
         if end > now:
             break  # the current block is still filling up
-        items = blocks[start][:40]  # a very busy block is summarised from its first 40 events
-        result, secs = llm.ask(SESSION_SYSTEM, _render_events(items), SessionSummary)
+        result, secs = llm.ask(SESSION_SYSTEM, _render_events(blocks[start]), SessionSummary, kind="session")
         vector = embed.embed_document(None, result.summary)
         ids = [r[0] for r in blocks[start]]
         sid = conn.execute(
@@ -130,25 +148,37 @@ def _day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
-def write_daily_note(conn: psycopg.Connection, day: date) -> str | None:
+def daily_prompt(conn: psycopg.Connection, day: date) -> tuple[str, int] | None:
+    """The daily-note prompt for one day and how many sessions it covers, or None if the day is empty."""
     start, end = _day_bounds(day)
     rows = conn.execute(
-        "SELECT started_at, project, summary FROM sessions WHERE started_at >= %s AND started_at < %s "
+        "SELECT started_at, project, summary, embedding FROM sessions WHERE started_at >= %s AND started_at < %s "
         "ORDER BY started_at", (start, end)
     ).fetchall()
     if not rows:
         return None
-    text = "\n".join(f"[{s.astimezone():%H:%M}] ({p or 'unknown project'}) {summ}" for s, p, summ in rows)
-    result, secs = llm.ask(DAILY_SYSTEM, f"Day: {day:%A %d %B %Y}\n\n{text}", DailyNote)
+    shown = rows
+    if config.COMPRESS:  # drop sessions that repeat an earlier one almost word for word
+        shown = [rows[i] for i in compress.dedup([r[3] for r in rows], config.COMPRESS_DUP_SIM)]
+    text = "\n".join(f"[{s.astimezone():%H:%M}] ({p or 'unknown project'}) {summ}" for s, p, summ, _ in shown)
+    return f"Day: {day:%A %d %B %Y}\n\n{text}", len(rows)
+
+
+def write_daily_note(conn: psycopg.Connection, day: date) -> str | None:
+    built = daily_prompt(conn, day)
+    if built is None:
+        return None
+    prompt, session_count = built
+    result, secs = llm.ask(DAILY_SYSTEM, prompt, DailyNote, kind="daily")
     note = result.markdown()
     vector = embed.embed_document(f"Daily note {day}", note)
     conn.execute(
         """INSERT INTO daily_notes (day, note, session_count, embedding) VALUES (%s, %s, %s, %s)
            ON CONFLICT (day) DO UPDATE SET note = EXCLUDED.note, session_count = EXCLUDED.session_count,
              embedding = EXCLUDED.embedding, updated_at = now()""",
-        (day, note, len(rows), vector),
+        (day, note, session_count, vector),
     )
-    log.info("daily note for %s from %d sessions (%.1fs)", day, len(rows), secs)
+    log.info("daily note for %s from %d sessions (%.1fs)", day, session_count, secs)
     return note
 
 
@@ -192,18 +222,48 @@ class FactList(BaseModel):
     facts: list[Fact] = Field(max_length=15)
 
 
-def update_facts(conn: psycopg.Connection, days: int = 7, today: date | None = None) -> tuple[int, int]:
-    """Read recent daily notes, add or update facts. Pinned facts are never changed. Returns (added, updated)."""
-    today = today or local_now().date()
+def _relevant_facts(conn, facts: list, today: date, days: int) -> list:
+    """With PAM_COMPRESS on and many facts, show the job only those closest to this week's notes.
+
+    A fact left out is not deleted, and the job still updates it if it returns
+    the same subject (the INSERT below matches on kind + subject).
+    """
+    limit = config.COMPRESS_MAX_FACTS
+    if not config.COMPRESS or len(facts) <= limit:
+        return facts
+    vecs = [f[3] for f in facts if f[3] is not None]
+    note_vecs = [r[0] for r in conn.execute(
+        "SELECT embedding FROM daily_notes WHERE day > %s AND embedding IS NOT NULL", (today - timedelta(days=days),)
+    ).fetchall()]
+    if not note_vecs or len(vecs) != len(facts):
+        return facts[:limit]
+    import numpy as np
+
+    query = np.mean(np.stack([compress.as_array(v) for v in note_vecs]), axis=0)
+    picked = sorted(compress.mmr(query, vecs, limit, lam=0.85))
+    return [facts[i] for i in picked]
+
+
+def facts_prompt(conn: psycopg.Connection, today: date, days: int = 7) -> str | None:
+    """The facts-job prompt: existing facts plus recent daily notes, or None if there are no notes."""
     notes = conn.execute(
         "SELECT day, note FROM daily_notes WHERE day > %s ORDER BY day", (today - timedelta(days=days),)
     ).fetchall()
     if not notes:
+        return None
+    existing = conn.execute("SELECT kind, subject, statement, embedding FROM facts ORDER BY kind, subject").fetchall()
+    existing = _relevant_facts(conn, existing, today, days)
+    return ("Existing facts:\n" + ("\n".join(f"- [{k}] {s}: {st}" for k, s, st, _ in existing) or "(none)")
+            + "\n\nRecent daily notes:\n\n" + "\n\n".join(f"# {d:%A %d %b}\n{n}" for d, n in notes))
+
+
+def update_facts(conn: psycopg.Connection, days: int = 7, today: date | None = None) -> tuple[int, int]:
+    """Read recent daily notes, add or update facts. Pinned facts are never changed. Returns (added, updated)."""
+    today = today or local_now().date()
+    prompt = facts_prompt(conn, today, days)
+    if prompt is None:
         return 0, 0
-    existing = conn.execute("SELECT kind, subject, statement FROM facts ORDER BY kind, subject").fetchall()
-    prompt = ("Existing facts:\n" + ("\n".join(f"- [{k}] {s}: {st}" for k, s, st in existing) or "(none)")
-              + "\n\nRecent daily notes:\n\n" + "\n\n".join(f"# {d:%A %d %b}\n{n}" for d, n in notes))
-    result, secs = llm.ask(FACTS_SYSTEM, prompt, FactList)
+    result, secs = llm.ask(FACTS_SYSTEM, prompt, FactList, kind="facts")
 
     added = updated = 0
     for f in result.facts:

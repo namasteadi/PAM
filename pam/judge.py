@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
-from pam import llm
+from pam import compress, config, llm
 
 MAX_CHARS = 1500  # per item; the judge only needs the gist
 
@@ -42,15 +42,30 @@ class Item:
     when: str | None = None  # human date, e.g. "12 Oct"
 
 
-def _render(label: str, item: Item) -> str:
+def _render(label: str, item: Item, text: str | None = None) -> str:
     head = f"{label}: {item.title or '(untitled)'}"
     if item.url:
         head += f"\nURL: {item.url}"
     if item.when:
         head += f"\nWhen: {item.when}"
-    return f"{head}\nText: {item.text[:MAX_CHARS]}"
+    return f"{head}\nText: {item.text[:MAX_CHARS] if text is None else text}"
+
+
+def _focus(item: Item, other: Item, budget: int) -> str:
+    """The sentences of item.text that relate most to the other item (compress.extract)."""
+    query = f"{other.title or ''} {other.text[:600]}"
+    return compress.extract(item.text[: MAX_CHARS * 3], query, budget)
+
+
+def prompt(now: Item, past: Item) -> str:
+    """The user message for the judge. With PAM_COMPRESS on, each side keeps only what overlaps the other."""
+    if config.COMPRESS:
+        budget = config.COMPRESS_JUDGE_CHARS
+        return (_render("NOW", now, _focus(now, past, budget)) + "\n\n---\n\n"
+                + _render("PAST", past, _focus(past, now, budget)))
+    return _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past)
 
 
 def judge(now: Item, past: Item, model: str | None = None) -> tuple[Verdict, float]:
     """Return the verdict and how long the model took, in seconds."""
-    return llm.ask(SYSTEM, _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past), Verdict, model)
+    return llm.ask(SYSTEM, prompt(now, past), Verdict, model, kind="judge")

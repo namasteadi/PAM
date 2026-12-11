@@ -4,7 +4,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 > "You did something similar on 12 Oct — here's the link."
 
-This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-4 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, memory of git commits, files in chosen folders and (optionally) terminal history, and layered memory (session summaries, daily notes and lasting facts).
+This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-5 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, memory of git commits, files in chosen folders and (optionally) terminal history, layered memory (session summaries, daily notes and lasting facts), chat with your memory from Slack, and on-device prompt trimming with JAX that cuts the tokens the model reads.
 
 📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
 
@@ -25,6 +25,7 @@ This is a **learning project** for building agentic AI hands-on. It starts tiny 
 | Capture | Chrome extension (MV3 + Readability.js, allowlist + pause), git post-commit hook, folder watcher (watchdog) |
 | Jobs | APScheduler |
 | Notifications | macOS notifications (terminal-notifier) |
+| Prompt trimming | JAX (`jax.numpy` + `jax.jit`, CPU) for similarity, de-duplication and sentence selection |
 
 ## Architecture
 
@@ -327,6 +328,38 @@ PAM_AUTOTUNE=0               # in .env: turn self-tuning off and use the .env va
 
 If you set up the database before Phase 5, apply the new schema: `psql -d pam -f db/004_tuning.sql`.
 
+### 9. Token saving with JAX
+
+Every token the chat model reads costs time on your Mac (and would cost money on a cloud model). PAM now trims each prompt on-device before the model sees it, using small [JAX](https://docs.jax.dev) functions in `pam/compress.py`. No extra model calls are made.
+
+| Prompt | Before | With compression |
+|---|---|---|
+| Judge ("would this past item help now?") | first 1,500 characters of each item | the sentences of each item that overlap the other one, up to 700 characters |
+| 10-minute session summary | up to 40 events, first 500 characters each | near-identical events dropped (cosine ≥ 0.95 on their stored embeddings), then the sentences of each event that match what the block is about, up to 300 characters |
+| Daily note | every session of the day | sessions that repeat an earlier one dropped |
+| Weekly facts | every existing fact | at most 40, the ones closest to this week's notes (picked with maximal marginal relevance) |
+| Chat: `search_memory` | 240-character snippets | near-duplicate hits dropped; 160 characters relevant to the question |
+| Chat: `read_item` | first 3,000 characters | the passages that relate to the question, up to 1,200 characters |
+
+How it works: cosine similarity, greedy de-duplication and maximal marginal relevance are written in `jax.numpy` and compiled with `jax.jit` (inputs are padded to a few fixed sizes so each compiles once). Sentences are compared with hashed TF-IDF vectors, which are instant to compute; embedding every sentence with Ollama would cost more time than it saves.
+
+It is on by default. Turn it off with `PAM_COMPRESS=0` in `.env`; the budgets are in `.env.example`.
+
+**See what it saves.** Every model call's token counts are logged to the `llm_usage` table:
+
+```bash
+psql -d pam -f db/005_llm_usage.sql   # once, if you set up the database before this step
+uv run pam usage --days 7
+```
+
+`pam usage` also prices the traffic at cloud list prices, as a yardstick (PAM itself calls no paid API). Note that Ollama doesn't count the start of a prompt it has cached from the previous call, so these numbers are a little lower than a cloud API would bill.
+
+**Benchmark on your own memory.** This replays recent judge decisions, session summaries, daily notes, the facts job and a few chat questions twice, with compression off and on, and compares tokens, time and answers. It saves nothing to your memory; results go to `bench-results/` (git-ignored, since they contain snippets of your data). It takes 20-40 minutes with a ~27B model.
+
+```bash
+uv run python scripts/token_bench.py            # options: --judge 16 --sessions 10 --days 3 --chat 5
+```
+
 ### Tests
 
 ```bash
@@ -354,11 +387,13 @@ pam/              Python package
   sources/        git commits (hook + backfill), folder watcher, terminal history
   memory.py       layered memory jobs: session summaries, daily notes, facts, retention
   llm.py          one helper for typed JSON answers from the local model
-  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`
+  compress.py     JAX prompt trimming: de-duplication, maximal marginal relevance, sentence extraction
+  usage.py        token counts of every model call (`llm_usage` table) and cloud-price yardstick
+  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
-scripts/          check_setup.py, eval_judge.py, install_launchd.sh (run the server at login)
+scripts/          check_setup.py, eval_judge.py, token_bench.py, install_launchd.sh (run the server at login)
 tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```
@@ -371,6 +406,7 @@ tests/            pytest suite
 - **Phase 3** ✅: git, folder and terminal sources
 - **Phase 4** ✅: layered memory and retention
 - **Phase 5** ✅: smarter agent (self-tuning thresholds, chat with your memory, tool use)
+- **Token saving** ✅: JAX prompt trimming, token log (`pam usage`) and A/B benchmark
 - **Phase 6**: Slack / Notion / Calendar sources
 
 Tasks are tracked in Linear (project per phase).

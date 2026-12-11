@@ -175,6 +175,13 @@ def cmd_tuning(args: argparse.Namespace) -> None:
         print(tuning.report(conn).replace("*", ""))
 
 
+def cmd_usage(args: argparse.Namespace) -> None:
+    from pam import db, usage
+
+    with db.connect() as conn:
+        print(usage.report(conn, args.days))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pam", description="Personal Assistant Memory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -199,6 +206,10 @@ def main(argv: list[str] | None = None) -> None:
     p_tune = sub.add_parser("tuning", help="alert thresholds and how your ratings changed them")
     p_tune.add_argument("--now", action="store_true", help="re-check your ratings now")
     p_tune.set_defaults(func=cmd_tuning)
+
+    p_use = sub.add_parser("usage", help="tokens the model read and wrote, and what compression saved")
+    p_use.add_argument("--days", type=float, default=7)
+    p_use.set_defaults(func=cmd_usage)
 
     p_sug = sub.add_parser("suggestions", help="what the agent decided recently, and why")
     p_sug.add_argument("-n", "--limit", type=int, default=10)

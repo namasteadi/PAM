@@ -86,3 +86,14 @@ TUNE_EVERY_RATINGS = int(os.getenv("PAM_TUNE_EVERY_RATINGS", "3"))   # re-check 
 # Chat with your memory: the model may call tools up to this many rounds before it must answer.
 CHAT_MAX_STEPS = int(os.getenv("PAM_CHAT_MAX_STEPS", "6"))
 CHAT_HISTORY_MIN = int(os.getenv("PAM_CHAT_HISTORY_MIN", "30"))     # forget a conversation after this idle time
+
+# Token saving (JAX): trim prompts on-device before they reach the model (see compress.py).
+COMPRESS = os.getenv("PAM_COMPRESS", "1") == "1"
+COMPRESS_DUP_SIM = float(os.getenv("PAM_COMPRESS_DUP_SIM", "0.95"))        # embeddings this close = same item
+COMPRESS_JUDGE_CHARS = int(os.getenv("PAM_COMPRESS_JUDGE_CHARS", "700"))    # per item shown to the judge (was 1500)
+COMPRESS_EVENT_CHARS = int(os.getenv("PAM_COMPRESS_EVENT_CHARS", "300"))    # per event in a session prompt (was 500)
+COMPRESS_READ_CHARS = int(os.getenv("PAM_COMPRESS_READ_CHARS", "1200"))     # chat read_item text (was 3000)
+COMPRESS_SNIPPET_CHARS = int(os.getenv("PAM_COMPRESS_SNIPPET_CHARS", "160"))  # chat search snippets (was 240)
+COMPRESS_MAX_FACTS = int(os.getenv("PAM_COMPRESS_MAX_FACTS", "40"))         # existing facts shown to the facts job
+# Log every model call's token counts to the llm_usage table (see `pam usage`).
+USAGE_LOG = os.getenv("PAM_USAGE_LOG", "1") == "1"

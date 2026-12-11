@@ -14,13 +14,14 @@ Postgres, and only the final answer goes to Slack.
 import json
 import logging
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import ollama
 import psycopg
 
-from pam import config, events, memory
+from pam import compress, config, events, memory, usage
 
 log = logging.getLogger("pam.chat")
 
@@ -43,6 +44,9 @@ How to answer (this goes to Slack):
 Today is {today}. The person's local time is {now}."""
 
 
+# The question being answered, so tools can trim what they return to what matters for it.
+_question: ContextVar[str] = ContextVar("pam_chat_question", default="")
+
 # --- Tools -------------------------------------------------------------------
 # Each tool takes simple JSON arguments and returns something JSON-serialisable.
 # Keep results small: the model has to read every byte.
@@ -58,9 +62,17 @@ def _day(s: str | None) -> date:
 
 def tool_search_memory(conn, query: str, limit: int = 6, source: str | None = None) -> list[dict]:
     hits = events.search_memory(conn, query, limit=min(int(limit), 10), source=source or None)
+    snippets = [h.snippet[:240] for h in hits]
+    if config.COMPRESS and hits:
+        # Drop hits that say the same thing (e.g. a page and the session that summarised it),
+        # and keep the part of each snippet that answers the search.
+        keep = compress.dedup(list(compress.text_vectors([f"{h.title} {h.snippet}" for h in hits])), 0.9)
+        hits = [hits[i] for i in keep]
+        focus = f"{query} {_question.get()}"
+        snippets = [compress.extract(h.snippet, focus, config.COMPRESS_SNIPPET_CHARS) for h in hits]
     return [{"id": h.id, "source": h.source, "title": h.title, "url": h.url,
              "when": f"{h.created_at.astimezone():%a %d %b %Y %H:%M}",
-             "match": round(1 - h.distance, 2), "snippet": h.snippet[:240]} for h in hits]
+             "match": round(1 - h.distance, 2), "snippet": snip} for h, snip in zip(hits, snippets)]
 
 
 def tool_read_item(conn, id: int) -> dict:
@@ -73,8 +85,11 @@ def tool_read_item(conn, id: int) -> dict:
     row = conn.execute("SELECT source, url, title, text, created_at FROM events WHERE id = %s", (id,)).fetchone()
     if not row:
         return {"error": f"no item {id} (it may have expired; session summaries are kept longer)"}
+    text = row[3][:3000]
+    if config.COMPRESS:  # the passages that relate to the question, not just the first 3000 characters
+        text = compress.extract(row[3][:20000], f"{_question.get()} {row[2] or ''}", config.COMPRESS_READ_CHARS)
     return {"source": row[0], "url": row[1], "title": row[2], "when": f"{row[4].astimezone():%a %d %b %Y %H:%M}",
-            "text": row[3][:3000]}
+            "text": text}
 
 
 def tool_daily_note(conn, day: str = "today") -> dict:
@@ -176,11 +191,19 @@ def ask(conn: psycopg.Connection, question: str, history: list[dict] | None = No
     messages += history or []
     messages.append({"role": "user", "content": question})
     steps: list[tuple[str, dict]] = []
+    token = _question.set(question)
+    try:
+        return _loop(conn, chat, messages, steps, max_steps, start)
+    finally:
+        _question.reset(token)
 
+
+def _loop(conn, chat, messages: list, steps: list, max_steps: int, start: float) -> Answer:
     for step in range(max_steps + 1):
         last = step == max_steps
         resp = chat(model=config.CHAT_MODEL, messages=messages, tools=None if last else tool_schemas(),
                     think=False, options={"temperature": 0.2, "num_predict": 1024})
+        usage.record("chat", resp)
         msg = resp.message
         calls = [] if last else (msg.tool_calls or [])
         if not calls:
