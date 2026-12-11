@@ -42,6 +42,7 @@ def record(kind: str, resp, model: str | None = None) -> Call:
     call = from_response(resp)
     if not config.USAGE_LOG:
         return call
+    compressed = config.COMPRESS and (kind != "chat" or config.COMPRESS_CHAT)
     try:
         from pam import db
 
@@ -49,7 +50,7 @@ def record(kind: str, resp, model: str | None = None) -> Call:
             conn.execute(
                 "INSERT INTO llm_usage (kind, model, compressed, prompt_tokens, output_tokens, prompt_ms, total_ms) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (kind, model or config.CHAT_MODEL, config.COMPRESS, call.prompt_tokens, call.output_tokens,
+                (kind, model or config.CHAT_MODEL, compressed, call.prompt_tokens, call.output_tokens,
                  call.prompt_ms, call.total_ms),
             )
     except Exception as e:  # e.g. the table isn't created yet

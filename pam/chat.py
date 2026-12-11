@@ -63,7 +63,7 @@ def _day(s: str | None) -> date:
 def tool_search_memory(conn, query: str, limit: int = 6, source: str | None = None) -> list[dict]:
     hits = events.search_memory(conn, query, limit=min(int(limit), 10), source=source or None)
     snippets = [h.snippet[:240] for h in hits]
-    if config.COMPRESS and hits:
+    if config.COMPRESS and config.COMPRESS_CHAT and hits:
         # Drop hits that say the same thing (e.g. a page and the session that summarised it),
         # and keep the part of each snippet that answers the search.
         keep = compress.dedup(list(compress.text_vectors([f"{h.title} {h.snippet}" for h in hits])), 0.9)
@@ -86,7 +86,7 @@ def tool_read_item(conn, id: int) -> dict:
     if not row:
         return {"error": f"no item {id} (it may have expired; session summaries are kept longer)"}
     text = row[3][:3000]
-    if config.COMPRESS:  # the passages that relate to the question, not just the first 3000 characters
+    if config.COMPRESS and config.COMPRESS_CHAT:  # the passages that relate to the question, not just the first 3000 characters
         text = compress.extract(row[3][:20000], f"{_question.get()} {row[2] or ''}", config.COMPRESS_READ_CHARS)
     return {"source": row[0], "url": row[1], "title": row[2], "when": f"{row[4].astimezone():%a %d %b %Y %H:%M}",
             "text": text}

@@ -89,6 +89,9 @@ CHAT_HISTORY_MIN = int(os.getenv("PAM_CHAT_HISTORY_MIN", "30"))     # forget a c
 
 # Token saving (JAX): trim prompts on-device before they reach the model (see compress.py).
 COMPRESS = os.getenv("PAM_COMPRESS", "1") == "1"
+# Chat is off by default: with shorter snippets the chat agent did more lookups
+# and used more tokens overall in the benchmark.
+COMPRESS_CHAT = os.getenv("PAM_COMPRESS_CHAT", "0") == "1"
 COMPRESS_DUP_SIM = float(os.getenv("PAM_COMPRESS_DUP_SIM", "0.95"))        # embeddings this close = same item
 COMPRESS_JUDGE_CHARS = int(os.getenv("PAM_COMPRESS_JUDGE_CHARS", "700"))    # per item shown to the judge (was 1500)
 COMPRESS_EVENT_CHARS = int(os.getenv("PAM_COMPRESS_EVENT_CHARS", "300"))    # per event in a session prompt (was 500)

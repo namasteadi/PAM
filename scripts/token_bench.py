@@ -163,11 +163,14 @@ def bench_chat(conn, meter, questions):
 
 
 def per_day(conn, chat_per_day: float) -> dict:
-    """How many calls of each kind PAM makes on a typical day, from the last 14 days."""
+    """How many calls of each kind PAM makes on a typical day, from the last 14 days (or since the oldest event)."""
+    days = conn.execute("SELECT least(14, greatest(1, extract(epoch FROM now() - min(created_at)) / 86400)) "
+                        "FROM events").fetchone()[0]
+    days = float(days or 1)
     sessions = conn.execute("SELECT count(*) FROM sessions WHERE created_at > now() - interval '14 days'").fetchone()[0]
     sugg = conn.execute("SELECT count(*) FROM suggestions WHERE created_at > now() - interval '14 days'").fetchone()[0]
-    days = conn.execute("SELECT count(*) FROM daily_notes WHERE day > current_date - 14").fetchone()[0]
-    return {"judge": sugg / 14 * config.AGENT_JUDGE_TOP, "session": sessions / 14, "daily": max(days, 1) / 14,
+    notes = conn.execute("SELECT count(*) FROM daily_notes WHERE day > current_date - 14").fetchone()[0]
+    return {"days": days, "judge": sugg / days * config.AGENT_JUDGE_TOP, "session": sessions / days, "daily": max(notes, 1) / days,
             "facts": 1 / 7, "chat": chat_per_day}
 
 
@@ -238,7 +241,8 @@ def main() -> None:
         f"average score difference {score_gap:.2f}." if j else "- Judge: no past decisions to replay yet.",
         "- Session summaries, daily notes, facts and chat answers are side by side in results.json.", "",
         "## A month of PAM at your current pace",
-        "Calls per day (last 14 days): " + ", ".join(f"{k} {v:.1f}" for k, v in volume.items()) + ".",
+        f"Calls per day (last {volume['days']:.1f} days): "
+        + ", ".join(f"{k} {v:.1f}" for k, v in volume.items() if k != "days") + ".",
         f"- Prompt tokens: {month['off_in']:,.0f} → {month['on_in']:,.0f} ({saved_in:,.0f} fewer, "
         f"{saved_in / month['off_in']:.0%})." if month["off_in"] else "- No data.",
         f"- Model time on your Mac: {month['off_ms'] / 3.6e6:.1f} h → {month['on_ms'] / 3.6e6:.1f} h.",

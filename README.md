@@ -338,12 +338,14 @@ Every token the chat model reads costs time on your Mac (and would cost money on
 | 10-minute session summary | up to 40 events, first 500 characters each | near-identical events dropped (cosine ≥ 0.95 on their stored embeddings), then the sentences of each event that match what the block is about, up to 300 characters |
 | Daily note | every session of the day | sessions that repeat an earlier one dropped |
 | Weekly facts | every existing fact | at most 40, the ones closest to this week's notes (picked with maximal marginal relevance) |
-| Chat: `search_memory` | 240-character snippets | near-duplicate hits dropped; 160 characters relevant to the question |
-| Chat: `read_item` | first 3,000 characters | the passages that relate to the question, up to 1,200 characters |
+| Chat: `search_memory` (off by default, `PAM_COMPRESS_CHAT=1` to try it) | 240-character snippets | near-duplicate hits dropped; 160 characters relevant to the question |
+| Chat: `read_item` (off by default, `PAM_COMPRESS_CHAT=1` to try it) | first 3,000 characters | the passages that relate to the question, up to 1,200 characters |
 
 How it works: cosine similarity, greedy de-duplication and maximal marginal relevance are written in `jax.numpy` and compiled with `jax.jit` (inputs are padded to a few fixed sizes so each compiles once). Sentences are compared with hashed TF-IDF vectors, which are instant to compute; embedding every sentence with Ollama would cost more time than it saves.
 
-It is on by default. Turn it off with `PAM_COMPRESS=0` in `.env`; the budgets are in `.env.example`.
+It is on by default, except for chat. Turn it all off with `PAM_COMPRESS=0` in `.env`; the budgets are in `.env.example`.
+
+**Results on my memory** (qwen3.8:27b, December 2026): judge prompts got 37% smaller (943 → 593 tokens on average) with the same decision in 17 of 18 replays (the other went from no alert to a pop-up), and session summary prompts got 31% smaller (625 → 429). Daily notes and facts were unchanged, as there is little to trim at their current size. Trimming chat made the agent look things up more, so it read more tokens overall (5,590 → 6,877 on 5 questions); that is why it is off by default.
 
 **See what it saves.** Every model call's token counts are logged to the `llm_usage` table:
 
