@@ -327,6 +327,41 @@ PAM_AUTOTUNE=0               # in .env: turn self-tuning off and use the .env va
 
 If you set up the database before Phase 5, apply the new schema: `psql -d pam -f db/004_tuning.sql`.
 
+### 9. Alert decisions with Jev (optional, sends data to the cloud)
+
+[Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) is TypeSafe's hosted "System One" model. Instead of writing text, it answers typed questions (yes/no, multiple choice, a score) with calibrated probabilities, in well under a second. It's priced per input token ($0.042 per million, Dec 2026), and output is free. In PAM it can make the alert judge's decision ("would this past item help now?"); `pam/jev.py` asks it one yes/no question and uses the probability as the judge score.
+
+**Privacy:** with Jev on, the judge prompt (text from the page you're on and one past page) is sent to TypeSafe's API. Everything else in PAM stays on your Mac. It is off by default.
+
+| `PAM_JEV` | What happens |
+|---|---|
+| `off` (default) | the local model judges, as before |
+| `gate` | Jev answers first. Below `PAM_JEV_GATE` (0.15) the item is dropped with no local model call; otherwise the local model judges and writes the reason |
+| `replace` | Jev decides alone; pop-ups say "You looked at <title> on <date>." because Jev writes no text |
+
+If a Jev call fails, PAM uses the local judge for that decision. Jev calls are logged to `llm_usage` with model `jev-…`.
+
+```bash
+# get a key at https://console.typesafe.ai/keys (early access), save it outside the repo, then in .env:
+PAM_TYPESAFE_API_KEY_FILE=~/path/outside/the/repo/typesafe-api-key
+PAM_JEV=gate
+```
+
+**Benchmark on your own memory.** Replays recent judge decisions and the hand-labelled pairs from `eval_judge.py` through the local model and Jev and works out gate mode for several gate values:
+
+```bash
+uv run python scripts/jev_bench.py --send --judge 30    # --send confirms that prompts go to TypeSafe
+```
+
+The write-up of this experiment is in [docs/jev-experiment.md](docs/jev-experiment.md). A separate experiment on smaller prompts, using JAX, is on the `jax-token-saving` branch.
+
+**Token log.** Every model call's token counts are logged to the `llm_usage` table (turn it off with `PAM_USAGE_LOG=0`):
+
+```bash
+psql -d pam -f db/005_llm_usage.sql   # once, if you set up the database before this step
+uv run pam usage --days 7
+```
+
 ### Tests
 
 ```bash
@@ -354,11 +389,14 @@ pam/              Python package
   sources/        git commits (hook + backfill), folder watcher, terminal history
   memory.py       layered memory jobs: session summaries, daily notes, facts, retention
   llm.py          one helper for typed JSON answers from the local model
-  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`
+  jev.py          optional alert decisions by TypeSafe's Jev (hosted, off by default)
+  usage.py        token counts of every model call (`llm_usage` table) and cloud-price yardstick
+  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
+docs/             write-ups (jev-experiment.md)
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
-scripts/          check_setup.py, eval_judge.py, install_launchd.sh (run the server at login)
+scripts/          check_setup.py, eval_judge.py, jev_bench.py, install_launchd.sh (run the server at login)
 tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```

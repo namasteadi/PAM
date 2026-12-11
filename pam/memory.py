@@ -76,7 +76,7 @@ def summarise_sessions(conn: psycopg.Connection, now: datetime | None = None,
         if end > now:
             break  # the current block is still filling up
         items = blocks[start][:40]  # a very busy block is summarised from its first 40 events
-        result, secs = llm.ask(SESSION_SYSTEM, _render_events(items), SessionSummary)
+        result, secs = llm.ask(SESSION_SYSTEM, _render_events(items), SessionSummary, kind="session")
         vector = embed.embed_document(None, result.summary)
         ids = [r[0] for r in blocks[start]]
         sid = conn.execute(
@@ -139,7 +139,7 @@ def write_daily_note(conn: psycopg.Connection, day: date) -> str | None:
     if not rows:
         return None
     text = "\n".join(f"[{s.astimezone():%H:%M}] ({p or 'unknown project'}) {summ}" for s, p, summ in rows)
-    result, secs = llm.ask(DAILY_SYSTEM, f"Day: {day:%A %d %B %Y}\n\n{text}", DailyNote)
+    result, secs = llm.ask(DAILY_SYSTEM, f"Day: {day:%A %d %B %Y}\n\n{text}", DailyNote, kind="daily")
     note = result.markdown()
     vector = embed.embed_document(f"Daily note {day}", note)
     conn.execute(
@@ -203,7 +203,7 @@ def update_facts(conn: psycopg.Connection, days: int = 7, today: date | None = N
     existing = conn.execute("SELECT kind, subject, statement FROM facts ORDER BY kind, subject").fetchall()
     prompt = ("Existing facts:\n" + ("\n".join(f"- [{k}] {s}: {st}" for k, s, st in existing) or "(none)")
               + "\n\nRecent daily notes:\n\n" + "\n\n".join(f"# {d:%A %d %b}\n{n}" for d, n in notes))
-    result, secs = llm.ask(FACTS_SYSTEM, prompt, FactList)
+    result, secs = llm.ask(FACTS_SYSTEM, prompt, FactList, kind="facts")
 
     added = updated = 0
     for f in result.facts:

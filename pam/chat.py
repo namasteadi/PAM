@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 import ollama
 import psycopg
 
-from pam import config, events, memory
+from pam import config, events, memory, usage
 
 log = logging.getLogger("pam.chat")
 
@@ -181,6 +181,7 @@ def ask(conn: psycopg.Connection, question: str, history: list[dict] | None = No
         last = step == max_steps
         resp = chat(model=config.CHAT_MODEL, messages=messages, tools=None if last else tool_schemas(),
                     think=False, options={"temperature": 0.2, "num_predict": 1024})
+        usage.record("chat", resp)
         msg = resp.message
         calls = [] if last else (msg.tool_calls or [])
         if not calls:

@@ -10,3 +10,6 @@ __pycache__/
 
 # OS
 .DS_Store
+
+# Token benchmark output (has snippets of your memory)
+bench-results/

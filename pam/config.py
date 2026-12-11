@@ -86,3 +86,15 @@ TUNE_EVERY_RATINGS = int(os.getenv("PAM_TUNE_EVERY_RATINGS", "3"))   # re-check 
 # Chat with your memory: the model may call tools up to this many rounds before it must answer.
 CHAT_MAX_STEPS = int(os.getenv("PAM_CHAT_MAX_STEPS", "6"))
 CHAT_HISTORY_MIN = int(os.getenv("PAM_CHAT_HISTORY_MIN", "30"))     # forget a conversation after this idle time
+
+# Jev (TypeSafe's hosted "System One" model) for alert decisions: off | gate | replace. See pam/jev.py.
+# With gate or replace on, judge prompts (page text) are sent to TypeSafe's API.
+JEV_MODE = os.getenv("PAM_JEV", "off").strip().lower()
+TYPESAFE_API_KEY = _secret("PAM_TYPESAFE_API_KEY")
+JEV_URL = os.getenv("PAM_JEV_URL", "https://api.typesafe.ai/v1/systemone")
+JEV_MODEL = os.getenv("PAM_JEV_MODEL", "jev-latest")
+JEV_GATE = float(os.getenv("PAM_JEV_GATE", "0.15"))        # gate mode: below this, drop without the local judge
+JEV_TIMEOUT = float(os.getenv("PAM_JEV_TIMEOUT", "10"))
+JEV_PRICE_PER_M = float(os.getenv("PAM_JEV_PRICE_PER_M", "0.042"))  # USD per million input tokens (Dec 2026)
+# Log every model call's token counts to the llm_usage table (see `pam usage`).
+USAGE_LOG = os.getenv("PAM_USAGE_LOG", "1") == "1"
