@@ -362,6 +362,8 @@ uv run pam usage --days 7
 uv run python scripts/token_bench.py            # options: --judge 16 --sessions 10 --days 3 --chat 5
 ```
 
+The full write-up of this experiment is in [docs/jax-experiment.md](docs/jax-experiment.md).
+
 ### Tests
 
 ```bash
@@ -394,6 +396,7 @@ pam/              Python package
   cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
+docs/             write-ups (jax-experiment.md)
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
 scripts/          check_setup.py, eval_judge.py, token_bench.py, install_launchd.sh (run the server at login)
 tests/            pytest suite
