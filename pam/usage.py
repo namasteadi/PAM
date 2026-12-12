@@ -38,11 +38,20 @@ def from_response(resp) -> Call:
 
 
 def record(kind: str, resp, model: str | None = None) -> Call:
-    """Log one call's token counts to llm_usage. Never raises: counting must not break PAM."""
-    call = from_response(resp)
+    """Log one Ollama call's token counts to llm_usage. Never raises: counting must not break PAM."""
+    return record_call(kind, model, from_response(resp))
+
+
+def record_call(kind: str, model: str | None, call: Call, compressed: bool | None = None) -> Call:
+    """Log one call's token counts (any model, e.g. Jev) to llm_usage. Never raises.
+
+    compressed defaults to whether PAM_COMPRESS trims prompts of this kind; Jev passes False
+    because it always gets the untrimmed judge prompt.
+    """
     if not config.USAGE_LOG:
         return call
-    compressed = config.COMPRESS and (kind != "chat" or config.COMPRESS_CHAT)
+    if compressed is None:
+        compressed = config.COMPRESS and (kind != "chat" or config.COMPRESS_CHAT)
     try:
         from pam import db
 

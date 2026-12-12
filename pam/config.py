@@ -98,5 +98,15 @@ COMPRESS_EVENT_CHARS = int(os.getenv("PAM_COMPRESS_EVENT_CHARS", "300"))    # pe
 COMPRESS_READ_CHARS = int(os.getenv("PAM_COMPRESS_READ_CHARS", "1200"))     # chat read_item text (was 3000)
 COMPRESS_SNIPPET_CHARS = int(os.getenv("PAM_COMPRESS_SNIPPET_CHARS", "160"))  # chat search snippets (was 240)
 COMPRESS_MAX_FACTS = int(os.getenv("PAM_COMPRESS_MAX_FACTS", "40"))         # existing facts shown to the facts job
+
+# Jev (TypeSafe's hosted "System One" model) for alert decisions: off | gate | replace. See pam/jev.py.
+# With gate or replace on, judge prompts (page text) are sent to TypeSafe's API.
+JEV_MODE = os.getenv("PAM_JEV", "off").strip().lower()
+TYPESAFE_API_KEY = _secret("PAM_TYPESAFE_API_KEY")
+JEV_URL = os.getenv("PAM_JEV_URL", "https://api.typesafe.ai/v1/systemone")
+JEV_MODEL = os.getenv("PAM_JEV_MODEL", "jev-latest")
+JEV_GATE = float(os.getenv("PAM_JEV_GATE", "0.15"))        # gate mode: below this, drop without the local judge
+JEV_TIMEOUT = float(os.getenv("PAM_JEV_TIMEOUT", "10"))
+JEV_PRICE_PER_M = float(os.getenv("PAM_JEV_PRICE_PER_M", "0.042"))  # USD per million input tokens (Dec 2026)
 # Log every model call's token counts to the llm_usage table (see `pam usage`).
 USAGE_LOG = os.getenv("PAM_USAGE_LOG", "1") == "1"

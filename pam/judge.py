@@ -5,11 +5,14 @@ We pass a JSON schema to Ollama (`format=`), which constrains the model's output
 so it always parses, and validate it again with pydantic.
 """
 
+import logging
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
-from pam import compress, config, llm
+from pam import compress, config, jev, llm
+
+log = logging.getLogger("pam.judge")
 
 MAX_CHARS = 1500  # per item; the judge only needs the gist
 
@@ -66,6 +69,44 @@ def prompt(now: Item, past: Item) -> str:
     return _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past)
 
 
-def judge(now: Item, past: Item, model: str | None = None) -> tuple[Verdict, float]:
-    """Return the verdict and how long the model took, in seconds."""
+def full_prompt(now: Item, past: Item) -> str:
+    """The untrimmed judge message. Jev always gets this: it is what the Jev benchmark measured."""
+    return _render("NOW", now) + "\n\n---\n\n" + _render("PAST", past)
+
+
+def local(now: Item, past: Item, model: str | None = None) -> tuple[Verdict, float]:
+    """The local model's verdict and how long it took, in seconds."""
     return llm.ask(SYSTEM, prompt(now, past), Verdict, model, kind="judge")
+
+
+def template_reason(past: Item) -> str:
+    """Jev writes no text, so in replace mode the pop-up says what and when."""
+    when = f" on {past.when}" if past.when else ""
+    return f"You looked at \u201c{(past.title or past.url or 'this')[:120]}\u201d{when}."[:300]
+
+
+def from_jev(p: float, past: Item) -> Verdict:
+    return Verdict(useful=p >= 0.5, score=round(min(max(p, 0.0), 1.0), 4), reason=template_reason(past))
+
+
+def judge(now: Item, past: Item, model: str | None = None, mode: str | None = None) -> tuple[Verdict, float]:
+    """Return the verdict and how long it took, in seconds.
+
+    mode (default PAM_JEV): off = local model only; gate = Jev drops clear no's,
+    the local model judges the rest; replace = Jev decides alone. See pam/jev.py.
+    """
+    mode = mode or (config.JEV_MODE if jev.enabled() else "off")
+    if mode == "off":
+        return local(now, past, model)
+    try:
+        ans = jev.ask(full_prompt(now, past))
+    except jev.JevError as e:
+        log.warning("Jev unavailable, using the local judge: %s", e)
+        return local(now, past, model)
+    if mode == "replace":
+        return from_jev(ans.p_useful, past), ans.seconds
+    if ans.p_useful < config.JEV_GATE:
+        return Verdict(useful=False, score=round(ans.p_useful, 4),
+                       reason=f"Jev: not related (p={ans.p_useful:.2f})"), ans.seconds
+    verdict, secs = local(now, past, model)
+    return verdict, secs + ans.seconds
