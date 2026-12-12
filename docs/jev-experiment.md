@@ -2,9 +2,12 @@
 
 A record of the experiment, written to be reused for a post. It follows the JAX experiment (branch `jax-token-saving`, `docs/jax-experiment.md`) and uses the same baseline and benchmark method, so the numbers compare directly.
 
-Date: 11 Dec 2026. Branch: `jev-judge`, based on `main`. It's independent of the JAX branch and carries only the token log (`llm_usage`, `pam usage`) from that work.
+Date: 11-12 Dec 2026. Branch: `jev-judge`, based on `main`. It's independent of the JAX branch and carries only the token log (`llm_usage`, `pam usage`) from that work.
 
-**Result in one line:** the idea works mechanically. A local decision model answers in 0.2-0.8 s with no output tokens, compared with about 4 s for the 27B judge. But the small open models I could run (Qwen2.5 1.5B and 3B through OpenJev) weren't good enough judges to replace or gate PAM's alert decisions. The useful settings saved 0-7% of judge tokens, and the aggressive ones lost most of the real alerts. JAX trimming (−37% judge tokens, same decision in 17 of 18) remains the better saving. This is a negative result, with a clear next step.
+**Result in short:** it depends entirely on the decision model.
+- **TypeSafe's hosted Jev (jev-1.14.0) worked very well.** It ranked the 27B judge's 6 alerts above all 24 drops (AUC 1.00), got 10/10 hand-labelled pairs right, matched the 27B's decision on 29 of 30 pairs when deciding alone, and answered in ~0.15 s. As a gate at 0.30 it skipped half the 27B calls (**−48% judge tokens**) without losing an alert. Replacing the judge outright removes all 27B judge tokens for about $0.03 a month. The cost is privacy: page text goes to TypeSafe.
+- **Open models through OpenJev on the laptop did not.** Qwen2.5 1.5B and 3B weren't calibrated for this question. Safe settings saved 0-7%, and aggressive ones lost most alerts.
+- JAX trimming (−37%) stays the best *fully local* saving. Jev as a gate is the best saving overall, and the two can be combined.
 
 ## 1. The question
 
@@ -21,15 +24,15 @@ The JAX experiment made prompts smaller. This one asks a different question: **c
 - **Vendor claims:** 70-500 ms end to end. $0.042 per million input tokens, and output is free. A 32k-token context. Independent reports put typical speed-ups nearer 7x than the 194x headline.
 - **Access: hosted API only.** There are no published weights and no self-hosted version. Using it means sending prompts to TypeSafe.
 
-### Why I didn't use the real Jev
-PAM has been fully local, and the judge prompt is the text of the page I'm on plus one past page. I didn't want to send that to a third-party API. Instead I used **[OpenJev](https://github.com/GitHub30/OpenJev)**, a community project (MIT, unaffiliated with TypeSafe). It serves any Hugging Face instruct model behind the same `POST /v1/systemone` API. It answers by scoring the allowed labels (Yes/No, option numbers) from a single forward pass instead of generating text, so PAM's Jev client works with it unchanged, pointed at `localhost`. I read its code before installing: no telemetry and no install hooks. It listens on all network interfaces by default, so I bound it to `127.0.0.1`.
+### Two ways I ran it
+PAM has been fully local, and the judge prompt is the text of the page I'm on plus one past page, so I tried a local option first. On 11 Dec I used **[OpenJev](https://github.com/GitHub30/OpenJev)**, a community project (MIT, unaffiliated with TypeSafe). It serves any Hugging Face instruct model behind the same `POST /v1/systemone` API. It answers by scoring the allowed labels (Yes/No, option numbers) from a single forward pass instead of generating text, so PAM's Jev client works with it unchanged, pointed at `localhost`. I read its code before installing: no telemetry and no install hooks. It listens on all network interfaces by default, so I bound it to `127.0.0.1`.
 
 Other options I looked at:
 - TypeSafe's [system-one-adapter](https://github.com/typesafe-ai/system-one-adapter-python) sends Jev-style questions to an ordinary chat LLM. Behind Ollama it's the same model with the same tokens, so it saves nothing.
 - [open-alternative-jev](https://github.com/ikermoel/open-alternative-jev) is the same idea as a library. It reports beating Jev 1.13 on a community benchmark with a stock Qwen 27B, but it's tested on NVIDIA GPUs and has no Jev-compatible server.
 - [Jeff](https://github.com/firelex/jeff) is an open 0.8B decision model that runs on Apple silicon, but only for ready-made narrow functions. PAM's question would need a trained adapter.
 
-So this experiment tests **the System One idea with open models on a laptop**, not TypeSafe's model. Jev itself may do better (see section 7).
+After the local models fell short, on 12 Dec I ran the same benchmark once against **TypeSafe's hosted Jev** (key from the early-access console). It sent the 30 replayed judge prompts plus the 10 synthetic pairs, twice, about 78k input tokens in all. PAM itself keeps Jev off.
 
 ## 3. Where a decision model fits in PAM
 
@@ -66,10 +69,16 @@ git worktree add ../PAM-jev jev-judge && cd ../PAM-jev && uv sync
 uv run pytest -q tests/test_jev.py tests/test_agent.py
 PAM_JEV_URL=http://127.0.0.1:8000/v1/systemone PAM_TYPESAFE_API_KEY=local PAM_JEV_PRICE_PER_M=0 \
   uv run python scripts/jev_bench.py --send --judge 30
+
+# Hosted Jev (key from console.typesafe.ai, kept outside the repo, chmod 600)
+PAM_TYPESAFE_API_KEY_FILE=~/…/typesafe-api-key \
+  uv run python scripts/jev_bench.py --send --judge 30 --out bench-results/typesafe
 ```
 Note: OpenJev defaults to the CPU. On Apple silicon, pass `--device mps --dtype float16`.
 
 ## 5. Results
+
+### 5a. Local OpenJev (11 Dec)
 
 Setup: MacBook Pro (Apple silicon, ~46 GB RAM). The 27B judge ran in Ollama, and OpenJev ran on MPS in float16. Each run used 30 replayed decisions from my memory, 6 of which the 27B turned into alerts (pop-up or digest), plus 10 hand-labelled pairs. Each benchmark took about 3 minutes.
 
@@ -103,30 +112,65 @@ The small models were badly calibrated for this question, and the true/false cri
 
 \* These gates were picked after seeing the scores, so they flatter the result.
 
+### 5b. Hosted Jev, jev-1.14.0 (12 Dec)
+
+Same script, same 30 most recent judge decisions (6 alerts, 24 drops in the 27B arm) and 10 labelled pairs, with `PAM_JEV_URL` pointing at `api.typesafe.ai`. It ran twice, with and without the true/false criteria in the question. All 80 Jev calls and all 27B calls succeeded.
+
+| | 27B judge | Jev, with criteria | Jev, no criteria |
+|---|---|---|---|
+| Time per call | 3.8-4.2 s | 0.15 s (median 144 ms, max 211 ms) | 0.15 s (max 248 ms) |
+| Prompt tokens per call | 1,006 in / 59 out | ~1,200 in (424-1,626), output free | ~1,130 in |
+| Labelled pairs correct | 10/10 | **10/10** | 9/10 |
+| Same decision as the 27B, deciding alone | — | **29/30** | 22/30 |
+| AUC vs the 27B's alert-or-drop (30 real pairs) | — | **1.00** | 0.94 |
+| Probabilities on real pairs | — | 0.08-0.86, median 0.28 | 0.15-0.60, median 0.34 |
+
+With criteria, the 6 alerts scored 0.53-0.86 and the 24 drops 0.08-0.47: a clean gap. On the labelled pairs, useful ones scored 0.66-0.94 and not-useful ones 0.01-0.11. Unlike the small open models, the true/false criteria *helped* Jev. Without them its probabilities bunched up and two drops scored above the lowest alerts.
+
+Note that Jev counts more input tokens than Ollama for the same text (~1,200 vs ~1,000), because of a different tokenizer and the question text.
+
+**Gate mode, with criteria** (gate values fixed in the script beforehand; 0.30 is the best of those):
+| Gate | 27B calls skipped | 27B prompt tokens per call | Saved | Alerts lost (of 6) |
+|---|---|---|---|---|
+| 0.10 | 1/30 | 963 | −4% | 0 |
+| 0.15 (default) | 7/30 | 813 | −19% | 0 |
+| 0.20 | 9/30 | 745 | −26% | 0 |
+| **0.30** | **15/30** | **528** | **−48%** | **0** |
+
+Without criteria, gate 0.30 skipped only 9/30 (−31%), also with no alerts lost.
+
+Against the decisions stored when they were first made (7 alerts, because the 27B changed its mind on one pair at replay time), Jev's AUC was 0.94 with criteria and 0.89 without. None of the 30 had a 👍/👎 from me, so there's no comparison with my own ratings yet.
+
 ## 6. Cost math
 
-The baseline 27B judge at my pace (19.9 calls a day over the last 5.8 days) is **591,777 prompt tokens a month and 0.70 h of model time**. Priced as cloud traffic at the same list prices as the JAX write-up, that's $0.08 a month on Claude Haiku 5.5, $1.54 on Sonnet 5.5 and $3.08 on Opus 5.5.
+The baseline 27B judge at my pace is about **510-590k prompt tokens a month and 0.6-0.7 h of model time** (17.0 calls a day in the 12 Dec run, 19.9 in the 11 Dec run). Priced as cloud traffic at the same list prices as the JAX write-up, that's about $0.07 a month on Claude Haiku 5.5, $1.32 on Sonnet 5.5 and $2.64 on Opus 5.5 (12 Dec numbers).
 
-| Option | 27B prompt tokens / month | Saved | Alerts kept |
-|---|---|---|---|
-| Baseline | 591,777 | — | all |
-| **JAX trimming (from the JAX experiment)** | **~370,000** | **−37%** | 17 of 18 decisions identical |
-| OpenJev 1.5B gate (with criteria) | 591,777 | 0% | all |
-| OpenJev 1.5B gate 0.40 (no criteria, post hoc) | ~550,000 | −7% | all |
-| OpenJev 3B gate 0.15 | 70,910 | −88% | 1 of 6 (unusable) |
+| Option | 27B judge tokens saved | Alerts kept | Extra cost / month | Data leaves the Mac |
+|---|---|---|---|---|
+| JAX trimming (JAX experiment) | −37% | 17 of 18 decisions identical | none | no |
+| OpenJev 1.5B gate (with criteria) | 0% | all | small model on the Mac | no |
+| OpenJev 1.5B gate 0.40 (no criteria, post hoc) | −7% | all | small model on the Mac | no |
+| OpenJev 3B gate 0.15 | −88% | 1 of 6 (unusable) | small model on the Mac | no |
+| Hosted Jev gate 0.15 | −19% | all 6 | $0.026 | yes |
+| **Hosted Jev gate 0.30** | **−48%** | **all 6** | **$0.026** | yes |
+| Hosted Jev replaces the judge | −100% | 29/30 same decision | $0.026 | yes |
 
-For reference, hosted Jev would bill the decision model's ~562k input tokens a month at $0.042 per million: about **$0.02 a month**. Money was never the issue here. Quality and privacy were.
+Hosted Jev reads ~610k input tokens a month at this pace: about **$0.026 a month** at $0.042 per million (output free). It's 25-30x faster per decision than the 27B, and the gate frees about 0.3 h a month of 27B time. In money terms, the 27B tokens it saves would be worth about $0.64 a month on Sonnet 5.5 or $1.27 on Opus 5.5. Small amounts, because one person's PAM is small. The percentage and the speed are what carry over.
+
+The two savings stack: JAX trims what the 27B reads, and a Jev gate decides whether the 27B is asked at all. I didn't benchmark the combination, because the branches are separate.
 
 ## 7. What didn't work, and the honest assessment
 
+- **Calibration is the whole game.** Hosted Jev and the small open models used the same API and the same question. Jev's probabilities separated alerts from drops cleanly. Qwen 1.5B and 3B collapsed to always-yes or always-no. That fits TypeSafe's claim that RLCD training is what makes a System One model useful.
 - **Small open models aren't calibrated judges out of the box.** The "System One" scoring trick (read once, read the Yes/No probability) is fast and can't return a malformed answer, but a 1.5B or 3B instruct model doesn't produce probabilities you can threshold for a subtle question like "is this the same specific work?". Jev's selling point is calibration training (RLCD), which these models don't have.
 - **Prompt wording swings small models a lot.** Adding true/false criteria flipped the 1.5B to always-yes and the 3B to always-no. A 27B barely notices this kind of change.
 - **"Fewer tokens" needs a definition.** A gate doesn't reduce tokens read. It moves them to a smaller, faster model. It counts as a saving only for the expensive model, and only when the gate skips its calls without losing alerts.
-- **The sample is small:** 30 real decisions with 6 alerts, and 10 labelled pairs. That's enough to reject the 3B gate, but not enough to tune a gate precisely.
-- **Not tested:** TypeSafe's actual Jev (privacy), a 7B+ model through OpenJev (I stopped at small models, which are the point of a gate), and OpenJev's calibration tools (`openjev calibrate` for temperature, plus LoRA training with a proper scoring rule).
+- **The sample is small:** 30 real decisions with 6 alerts, and 10 labelled pairs. That's enough to reject the 3B gate and to show Jev is promising, but a perfect AUC on 6 alerts isn't proof. Jev was also measured against the 27B's choices, not against what I actually find useful.
+- **Privacy is a real trade-off, not a footnote.** The best result needs page text sent to a third party on every alert decision. For a personal memory agent, that's a product decision, not a benchmark one.
+- **Not tested:** Jev in live use over days, a 7B+ model through OpenJev (I stopped at small models, which are the point of a gate), and OpenJev's calibration tools (`openjev calibrate` for temperature, plus LoRA training with a proper scoring rule).
 
 ## 8. Next ideas
-1. **Calibrate on my own data:** use the 27B's past verdicts plus my 👍/👎 as labels, then fit OpenJev's temperature or train a small LoRA (`scripts/train_calibrated.py`) on a 1.5-3B model, and re-run the gate on held-out decisions. This is the closest open equivalent of what makes Jev work.
-2. Try a 7B through OpenJev, which is still about 4x smaller than the judge, to see where calibration becomes usable.
-3. If privacy allows, a one-off run against hosted Jev on the 10 synthetic labelled pairs only, to see how much the calibration training matters.
-4. Keep JAX trimming as the default token saving. The two approaches combine: a trimmed prompt to a gate, then a trimmed prompt to the judge.
+1. **Try hosted Jev as a live gate** (`PAM_JEV=gate`, `PAM_JEV_GATE=0.3`) for a week. Every 27B judge call still logs its verdict, so `pam usage` and the `suggestions` table will show how many calls were skipped, and my 👍/👎 will show whether any good alerts went missing. Only do this if I'm comfortable sending page text to TypeSafe.
+2. **Combine with JAX:** trimmed prompts to both Jev and the 27B, for fewer Jev tokens too.
+3. **Calibrate a local model to match Jev:** use Jev's probabilities plus the 27B's verdicts and my 👍/👎 as labels, fit OpenJev's temperature or train a small LoRA on a 1.5-3B model, and see how close a fully local gate gets.
+4. Re-run with more alerts (and more rated ones) before trusting any gate above 0.3.

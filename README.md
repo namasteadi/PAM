@@ -333,7 +333,7 @@ If you set up the database before Phase 5, apply the new schema: `psql -d pam -f
 
 **Privacy:** with hosted Jev on, the judge prompt (text from the page you're on and one past page) is sent to TypeSafe's API. Everything else in PAM stays on your Mac. It is off by default.
 
-**Run it locally instead:** `PAM_JEV_URL` can point to any server that speaks the same `/v1/systemone` API, for example [OpenJev](https://github.com/GitHub30/OpenJev) with a small open model (`openjev serve -m Qwen/Qwen2.5-1.5B-Instruct --host 127.0.0.1 --port 8000 --device mps --dtype float16`, then `PAM_JEV_URL=http://127.0.0.1:8000/v1/systemone` and any non-empty key). Nothing then leaves your Mac. In my tests, small models (1.5B and 3B) were not accurate enough to gate alerts: see docs/jev-experiment.md.
+**Run it locally instead:** `PAM_JEV_URL` can point to any server that speaks the same `/v1/systemone` API, for example [OpenJev](https://github.com/GitHub30/OpenJev) with a small open model (`openjev serve -m Qwen/Qwen2.5-1.5B-Instruct --host 127.0.0.1 --port 8000 --device mps --dtype float16`, then `PAM_JEV_URL=http://127.0.0.1:8000/v1/systemone` and any non-empty key). Nothing then leaves your Mac. In my tests, small open models (1.5B and 3B) were not accurate enough to gate alerts. Hosted Jev was: as a gate at 0.3 it skipped about half the local judge calls without losing an alert. See docs/jev-experiment.md.
 
 | `PAM_JEV` | What happens |
 |---|---|
