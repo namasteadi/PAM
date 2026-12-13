@@ -21,7 +21,7 @@ def client(conn):
     from pam import server
 
     server._conn = conn
-    return TestClient(server.app)
+    return TestClient(server.app, headers={"X-PAM-Token": "test-token"})
 
 
 def test_store_and_recall_by_meaning(clean_db):

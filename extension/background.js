@@ -10,12 +10,13 @@ function setBadge(tabId, text, color) {
 }
 
 async function postEvent(page) {
-  const { serverUrl } = await getSettings();
+  const { serverUrl, token } = await getSettings();
   const res = await fetch(`${serverUrl}/events`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-PAM-Token": token },
     body: JSON.stringify({ source: "browser", url: cleanUrl(page.url), title: page.title, text: page.text }),
   });
+  if (res.status === 401) throw new Error("not paired: run `pam token` and paste it in the PAM popup");
   if (!res.ok) throw new Error(`server said ${res.status}`);
   return res.json();
 }

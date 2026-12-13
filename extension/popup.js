@@ -40,11 +40,18 @@ async function render() {
 
   $("allowlist").value = s.allowlist.join("\n");
   $("serverUrl").value = s.serverUrl;
+  $("token").value = s.token;
 
-  // Server health
+  // Server health, and whether this extension is paired (has the right token)
   try {
-    const r = await fetch(`${s.serverUrl}/health`);
-    $("server").innerHTML = r.ok ? `<span class="ok">● server running</span>` : `<span class="err">● server error</span>`;
+    const r = await fetch(`${s.serverUrl}/health`, { headers: { "X-PAM-Token": s.token } });
+    const h = r.ok ? await r.json() : null;
+    if (!h) $("server").innerHTML = `<span class="err">● server error</span>`;
+    else if (h.paired) $("server").innerHTML = `<span class="ok">● server running, paired</span>`;
+    else {
+      $("server").innerHTML = `<span class="err">● not paired</span> <span class="muted">(run: uv run pam token, paste it below)</span>`;
+      $("settings").open = true;
+    }
   } catch {
     $("server").innerHTML = `<span class="err">● server not running</span> <span class="muted">(run: uv run pam serve)</span>`;
   }
@@ -52,7 +59,11 @@ async function render() {
 
 $("saveList").onclick = async () => {
   const list = $("allowlist").value.split("\n").map(normalizeHost).filter(Boolean);
-  await saveSettings({ allowlist: [...new Set(list)], serverUrl: $("serverUrl").value.trim().replace(/\/$/, "") });
+  await saveSettings({
+    allowlist: [...new Set(list)],
+    serverUrl: $("serverUrl").value.trim().replace(/\/$/, ""),
+    token: $("token").value.trim(),
+  });
   $("saved").textContent = "Saved";
   setTimeout(() => ($("saved").textContent = ""), 1500);
   render();

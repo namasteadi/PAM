@@ -6,7 +6,7 @@ A private, local-first agent that remembers what you work on (web pages, code, f
 
 This is a **learning project** for building agentic AI hands-on. It starts tiny and adds one idea at a time. Phases 0-5 are in place: setup, browser memory with `pam recall`, the live "you've done this before" agent loop with pop-ups, feedback and an hourly digest, memory of git commits, files in chosen folders and (optionally) terminal history, layered memory (session summaries, daily notes and lasting facts), chat with your memory from Slack, and on-device prompt trimming with JAX that cuts the tokens the model reads.
 
-📄 Full plan: [PAM (Personal Assistant Memory): Plan v1 (Notion)](https://app.notion.com/p/42df24c2d00981bba982efc966c99b8c)
+**Privacy:** see [PRIVACY.md](PRIVACY.md) for what PAM captures, where it's kept and what can leave your machine (only opt-in add-ons). Security reports: [SECURITY.md](SECURITY.md).
 
 ## Principles
 
@@ -134,7 +134,13 @@ scripts/install_launchd.sh
 
 Or run it in a terminal tab while you try things out: `uv run pam serve`.
 
-It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`). Check it with `curl http://127.0.0.1:8765/health`. Background logs go to `~/Library/Logs/pam/server.log`. After changing code or `.env`, restart it with `launchctl kickstart -k gui/$(id -u)/ai.pam.server`; remove it with `scripts/install_launchd.sh uninstall`.
+It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`) and only answers to `127.0.0.1` and `localhost`. Check it with `curl http://127.0.0.1:8765/health`.
+
+Every API call needs a local **token**, so web pages you visit can't read or write your memory through this port. It's created on first start at `~/.config/pam/api-token` (only you can read it). Print it with:
+
+```bash
+uv run pam token
+``` Background logs go to `~/Library/Logs/pam/server.log`. After changing code or `.env`, restart it with `launchctl kickstart -k gui/$(id -u)/ai.pam.server`; remove it with `scripts/install_launchd.sh uninstall`.
 
 ### 2. Load the Chrome extension
 
@@ -142,6 +148,7 @@ It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`). Check it with `c
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose the `extension/` folder of this repo.
 4. Pin **PAM capture** from the puzzle-piece menu so you can see its badge.
+5. **Pair it:** click the icon, open **Settings**, paste the output of `uv run pam token` into **Token** and click **Save**. The popup should say "server running, paired".
 
 What it does:
 
@@ -368,7 +375,7 @@ The full write-up of this experiment is in [docs/jax-experiment.md](docs/jax-exp
 
 [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev) is TypeSafe's hosted "System One" model. Instead of writing text, it answers typed questions (yes/no, multiple choice, a score) with calibrated probabilities, in well under a second. It's priced per input token ($0.042 per million, Dec 2026), and output is free. In PAM it can make the alert judge's decision ("would this past item help now?"); `pam/jev.py` asks it one yes/no question and uses the probability as the judge score.
 
-**Privacy:** with hosted Jev on, the judge prompt (text from the page you're on and one past page) is sent to TypeSafe's API. Everything else in PAM stays on your Mac. It is off by default.
+**Privacy:** with hosted Jev on, the judge prompt (text from the page you're on and one past page) is sent to TypeSafe's API. Everything else in PAM stays on your Mac. It is off by default, and when it's on the server log says so at every start. See [PRIVACY.md](PRIVACY.md).
 
 **Run it locally instead:** `PAM_JEV_URL` can point to any server that speaks the same `/v1/systemone` API, for example [OpenJev](https://github.com/GitHub30/OpenJev) with a small open model (`openjev serve -m Qwen/Qwen2.5-1.5B-Instruct --host 127.0.0.1 --port 8000 --device mps --dtype float16`, then `PAM_JEV_URL=http://127.0.0.1:8000/v1/systemone` and any non-empty key). Nothing then leaves your Mac. In my tests, small open models (1.5B and 3B) were not accurate enough to gate alerts. Hosted Jev was: as a gate at 0.3 it skipped about half the local judge calls without losing an alert. See docs/jev-experiment.md.
 
@@ -381,7 +388,7 @@ The full write-up of this experiment is in [docs/jax-experiment.md](docs/jax-exp
 If a Jev call fails, PAM uses the local judge for that decision. Jev calls are logged to `llm_usage` with model `jev-…`.
 
 ```bash
-# get a key at https://console.typesafe.ai/keys (early access), save it outside the repo, then in .env:
+# get a key at https://console.typesafe.ai/keys (new signups were paused in late 2026), save it outside the repo, then in .env:
 PAM_TYPESAFE_API_KEY_FILE=~/path/outside/the/repo/typesafe-api-key
 PAM_JEV=gate
 ```
@@ -406,7 +413,7 @@ The tests create a separate `pam_test` database and need Postgres and Ollama run
 
 ```
 pam/              Python package
-  server.py       FastAPI app: POST /events, GET /recall, GET /health
+  server.py       FastAPI app: POST /events, GET /recall, GET /health (localhost only, token required)
   events.py       store an event (filter, redact, embed, insert) and semantic search
   embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
   filters.py      secret redaction and short-page filter
@@ -424,7 +431,7 @@ pam/              Python package
   compress.py     JAX prompt trimming: de-duplication, maximal marginal relevance, sentence extraction
   jev.py          optional alert decisions by TypeSafe's Jev (hosted, off by default)
   usage.py        token counts of every model call (`llm_usage` table) and cloud-price yardstick
-  cli.py          `pam serve`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
+  cli.py          `pam serve`, `token`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
   config.py       settings from environment / .env
 db/               SQL schema files, run in order
 docs/             write-ups (jax-experiment.md, jev-experiment.md)
@@ -445,4 +452,6 @@ tests/            pytest suite
 - **Token saving** ✅: JAX prompt trimming, token log (`pam usage`) and A/B benchmark
 - **Phase 6**: Slack / Notion / Calendar sources
 
-Tasks are tracked in Linear (project per phase).
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Third-party components and models are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

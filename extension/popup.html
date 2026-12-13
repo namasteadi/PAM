@@ -23,11 +23,12 @@
     <button id="toggleSite"></button>
     <button id="pause"></button>
   </div>
-  <details>
-    <summary>Allowlist (one site per line)</summary>
+  <details id="settings">
+    <summary>Settings: allowlist (one site per line), server, token</summary>
     <textarea id="allowlist"></textarea>
     <div class="row"><button id="saveList">Save</button><span id="saved" class="muted"></span></div>
     <div class="row"><label class="muted">Server <input id="serverUrl" size="24" /></label></div>
+    <div class="row"><label class="muted">Token <input id="token" type="password" size="24" placeholder="output of: pam token" /></label></div>
   </details>
   <script type="module" src="popup.js"></script>
 </body>
