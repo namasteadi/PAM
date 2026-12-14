@@ -1,0 +1,3 @@
+# Fake keys in the redaction tests (tests/test_filters.py), not real secrets.
+87d81fd1732dc481fa91249bb1621573bc9f8740:tests/test_filters.py:aws-access-token:9
+87d81fd1732dc481fa91249bb1621573bc9f8740:tests/test_filters.py:aws-access-token:14

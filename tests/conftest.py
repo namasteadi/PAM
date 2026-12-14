@@ -11,6 +11,8 @@ import pytest
 
 TEST_DB = os.getenv("PAM_TEST_DATABASE_URL", "postgresql://localhost:5432/pam_test")
 os.environ["PAM_DATABASE_URL"] = TEST_DB  # must happen before pam.config is imported
+os.environ["PAM_API_TOKEN"] = "test-token"  # never touch the real token file
+os.environ["PAM_ALLOWED_HOSTS"] = "127.0.0.1,localhost,testserver"  # TestClient's host
 
 SCHEMAS = sorted((pathlib.Path(__file__).parent.parent / "db").glob("*.sql"))
 

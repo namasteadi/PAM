@@ -2,6 +2,7 @@
 
 export const DEFAULTS = {
   serverUrl: "http://127.0.0.1:8765",
+  token: "", // the local API token: run `pam token` and paste it in the popup
   paused: false,
   // Starter allowlist: developer docs and Q&A. Edit it in the popup.
   allowlist: [

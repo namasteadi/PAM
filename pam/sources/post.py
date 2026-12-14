@@ -10,7 +10,7 @@ def post_event(event: dict, timeout: float = 30) -> dict:
     req = urllib.request.Request(
         f"http://{config.HOST}:{config.PORT}/events",
         data=json.dumps(event, default=str).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "X-PAM-Token": config.api_token()},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:

@@ -19,7 +19,23 @@ def cmd_serve(args: argparse.Namespace) -> None:
         from pam import slack_bot
 
         slack_bot.start_in_background()
+    if config.HOST not in ("127.0.0.1", "localhost", "::1"):
+        logging.getLogger("pam").warning(
+            "PAM_HOST=%s: the server is reachable from other machines. Your memory is protected "
+            "only by the API token. Use 127.0.0.1 unless you really need this.", config.HOST)
+    from pam import jev
+
+    if jev.enabled():
+        logging.getLogger("pam").warning(
+            "Jev is ON (PAM_JEV=%s): alert-judge prompts, with text from your pages, are sent to %s. "
+            "Set PAM_JEV=off to keep everything on this machine.", config.JEV_MODE, config.JEV_URL)
+    config.api_token()  # create it on first run, so `pam token` and the extension agree
     uvicorn.run("pam.server:app", host=config.HOST, port=args.port, reload=args.reload)
+
+
+def cmd_token(args: argparse.Namespace) -> None:
+    """Print the local API token, to paste into the Chrome extension."""
+    print(config.api_token())
 
 
 def cmd_recall(args: argparse.Namespace) -> None:
@@ -191,6 +207,9 @@ def main(argv: list[str] | None = None) -> None:
     p_serve.add_argument("--reload", action="store_true", help="restart on code changes (development)")
     p_serve.add_argument("--no-slack", action="store_true", help="don't start the Slack bot")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_tok = sub.add_parser("token", help="print the local API token (paste it into the Chrome extension)")
+    p_tok.set_defaults(func=cmd_token)
 
     p_recall = sub.add_parser("recall", help="search your memory by meaning")
     p_recall.add_argument("query", nargs="+", help="describe what you're looking for")

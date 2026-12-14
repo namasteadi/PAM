@@ -15,6 +15,12 @@ EMBED_DIM = 768
 # Local API server
 HOST = os.getenv("PAM_HOST", "127.0.0.1")
 PORT = int(os.getenv("PAM_PORT", "8765"))
+# Host names the server answers to. Anything else is refused, which blocks
+# DNS-rebinding attacks from web pages.
+ALLOWED_HOSTS = [h.strip() for h in os.getenv("PAM_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+# Every API call must carry this token in the X-PAM-Token header. It's created on
+# first use; `pam token` prints it so you can paste it into the extension.
+API_TOKEN_FILE = os.path.expanduser(os.getenv("PAM_API_TOKEN_FILE", "~/.config/pam/api-token"))
 
 # Capture filters
 MIN_TEXT_CHARS = int(os.getenv("PAM_MIN_TEXT_CHARS", "200"))
@@ -110,3 +116,21 @@ JEV_TIMEOUT = float(os.getenv("PAM_JEV_TIMEOUT", "10"))
 JEV_PRICE_PER_M = float(os.getenv("PAM_JEV_PRICE_PER_M", "0.042"))  # USD per million input tokens (Dec 2026)
 # Log every model call's token counts to the llm_usage table (see `pam usage`).
 USAGE_LOG = os.getenv("PAM_USAGE_LOG", "1") == "1"
+
+
+def api_token() -> str:
+    """The local API token: PAM_API_TOKEN, or the token file (created if missing)."""
+    if value := os.getenv("PAM_API_TOKEN"):
+        return value.strip()
+    if os.path.exists(API_TOKEN_FILE):
+        with open(API_TOKEN_FILE) as f:
+            if token := f.read().strip():
+                return token
+    import secrets
+
+    os.makedirs(os.path.dirname(API_TOKEN_FILE), mode=0o700, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    fd = os.open(API_TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+    return token
