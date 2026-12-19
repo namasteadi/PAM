@@ -8,12 +8,12 @@ Everything needed to publish **PAM capture** on the Chrome Web Store, in the ord
 | Store icon (128×128) | [`extension/icons/icon128.png`](../../extension/icons/icon128.png) |
 | Screenshots (1280×800) | [`assets/screenshot-*.png`](assets/) (5) |
 | Small promo tile (440×280) | [`assets/promo-small-440x280.png`](assets/promo-small-440x280.png) |
-| Privacy policy | [`privacy-policy.md`](privacy-policy.md), needs a public URL (see the checklist) |
+| Privacy policy | [`privacy-policy.md`](privacy-policy.md), hosted at https://gist.github.com/namasteadi/4ca12c954a3c5a5884e9d3404233db2c until the repo is public |
 
 ## Before you submit
 
 - [ ] Developer account registered and the one-time $5 fee paid ([register](https://chrome.google.com/webstore/devconsole/register)); contact email verified under **Account**.
-- [ ] The privacy policy is at a public URL. The repository is private until launch, so a GitHub link to it won't open for reviewers yet. Either make the repo public first, or host `privacy-policy.md` somewhere public (for example a public gist) and swap the link later.
+- [x] The privacy policy is at a URL anyone can open: https://gist.github.com/namasteadi/4ca12c954a3c5a5884e9d3404233db2c (the repo stays private until launch). Keep the gist in step with `privacy-policy.md` if either changes.
 - [ ] Load `dist/pam-chrome-extension-<version>.zip` unpacked once on your Mac with a running `pam serve`, and check: Grant access works, an allowlisted page gets the green ✓, a site not on the list is ignored.
 - [ ] Bump `version` in `extension/manifest.json` for every new upload (the store refuses a version it has seen).
 
@@ -95,7 +95,7 @@ The data goes only to the user's own computer, but ticking these is the safe rea
 - [x] I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
 - [x] I do not use or transfer user data to determine creditworthiness or for lending purposes.
 
-**Privacy policy URL:** the public URL of `privacy-policy.md` (see the checklist).
+**Privacy policy URL:** `https://gist.github.com/namasteadi/4ca12c954a3c5a5884e9d3404233db2c`
 
 ## Test instructions tab (for reviewers)
 
