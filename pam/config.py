@@ -1,14 +1,27 @@
-"""Settings, read from environment variables (or a local .env file)."""
+"""Settings, read from environment variables, then a local .env, then ~/.config/pam/pam.env.
+
+Earlier sources win: a variable set in the shell beats .env (handy in a git checkout),
+which beats the user config file that `pam setup` writes.
+"""
 
 import os
 
 from dotenv import load_dotenv
 
-load_dotenv()
+CONFIG_DIR = os.path.expanduser(os.getenv("PAM_CONFIG_DIR", "~/.config/pam"))
+CONFIG_FILE = os.path.join(CONFIG_DIR, "pam.env")
+
+load_dotenv()                 # ./.env (development checkout); never overrides the shell
+load_dotenv(CONFIG_FILE)      # written by `pam setup`; never overrides the two above
 
 DATABASE_URL = os.getenv("PAM_DATABASE_URL", "postgresql://localhost:5432/pam")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-CHAT_MODEL = os.getenv("PAM_CHAT_MODEL", "qwen3.5:9b")
+# Model server: "ollama" (default) or "openai" for any OpenAI-compatible server
+# (LM Studio, llama.cpp server, vLLM). LLM_BASE_URL is that server's /v1 address.
+LLM_BACKEND = os.getenv("PAM_LLM_BACKEND", "ollama").strip().lower()
+LLM_BASE_URL = os.getenv("PAM_LLM_BASE_URL", "http://localhost:1234/v1").rstrip("/")
+LLM_API_KEY = os.getenv("PAM_LLM_API_KEY", "local")  # local servers accept any value
+CHAT_MODEL = os.getenv("PAM_CHAT_MODEL", "qwen3.5:4b")
 EMBED_MODEL = os.getenv("PAM_EMBED_MODEL", "nomic-embed-text")
 EMBED_DIM = 768
 
@@ -20,7 +33,7 @@ PORT = int(os.getenv("PAM_PORT", "8765"))
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("PAM_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
 # Every API call must carry this token in the X-PAM-Token header. It's created on
 # first use; `pam token` prints it so you can paste it into the extension.
-API_TOKEN_FILE = os.path.expanduser(os.getenv("PAM_API_TOKEN_FILE", "~/.config/pam/api-token"))
+API_TOKEN_FILE = os.path.expanduser(os.getenv("PAM_API_TOKEN_FILE", os.path.join(CONFIG_DIR, "api-token")))
 
 # Capture filters
 MIN_TEXT_CHARS = int(os.getenv("PAM_MIN_TEXT_CHARS", "200"))
@@ -94,6 +107,7 @@ CHAT_MAX_STEPS = int(os.getenv("PAM_CHAT_MAX_STEPS", "6"))
 CHAT_HISTORY_MIN = int(os.getenv("PAM_CHAT_HISTORY_MIN", "30"))     # forget a conversation after this idle time
 
 # Token saving (JAX): trim prompts on-device before they reach the model (see compress.py).
+# Needs the optional JAX extra for speed (`pam-memory[jax]`); without it NumPy does the same work.
 COMPRESS = os.getenv("PAM_COMPRESS", "1") == "1"
 # Chat is off by default: with shorter snippets the chat agent did more lookups
 # and used more tokens overall in the benchmark.

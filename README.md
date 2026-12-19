@@ -51,104 +51,98 @@ flowchart LR
 3. **Daily notes**: once a day
 4. **Lasting facts**: about you and your projects, weekly
 
-## Setup (macOS, Apple Silicon)
+## Install (macOS, Apple Silicon)
 
-These steps take a fresh Mac to a working Phase 0. They assume [Homebrew](https://brew.sh) is installed.
-
-### 1. Install the tools
+One line in Terminal:
 
 ```bash
-brew install uv postgresql@18 pgvector ollama
-brew services start postgresql@18
-brew services start ollama
+curl -fsSL https://raw.githubusercontent.com/namasteadi/PAM/main/install.sh | bash
 ```
 
-Homebrew's `pgvector` is built for Postgres 18 and 19 only, so use `postgresql@18` (or newer). If an older Homebrew Postgres is already running, stop it first (for example `brew services stop postgresql@17`), since both want port 5432.
+It installs [uv](https://docs.astral.sh/uv/) if you don't have it, installs PAM with `uv tool install pam-memory`, and runs **`pam setup`**, which:
 
-`postgresql@18` is keg-only, so put its commands (`psql`, `createdb`) on your PATH:
+1. checks [Homebrew](https://brew.sh) (install it first if you don't have it),
+2. installs and starts Postgres 18 with pgvector, or reuses a Postgres already running on port 5432,
+3. installs and starts [Ollama](https://ollama.com),
+4. picks a chat model that fits your Mac's memory and downloads it, plus the embedding model (it shows the size and asks first),
+5. writes your settings to `~/.config/pam/pam.env`,
+6. creates the `pam` database and its tables,
+7. asks which extra things to remember (folders of notes, terminal history),
+8. starts PAM in the background, at every login,
+9. prints the Chrome extension steps and your pairing token.
+
+Prefer to see each step? Run them yourself:
 
 ```bash
-echo 'export PATH="$(brew --prefix postgresql@18)/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
+brew install uv
+uv tool install pam-memory     # or: pip install pam-memory
+pam setup                      # add --yes to accept every default
 ```
 
-### 2. Pull the local models
+Run `pam setup` again any time: it keeps what works and fixes what's missing. **`pam doctor`** checks every piece and prints the command that fixes each problem. **`pam update`** upgrades PAM and its tables and restarts it.
 
-```bash
-ollama pull nomic-embed-text   # embeddings, ~270 MB, 768 dims
-ollama pull qwen3.5:9b         # chat/judge model; see "Choosing a chat model"
-```
+### Models
 
-#### Choosing a chat model
+`pam setup` picks the chat model from your Mac's memory:
 
-Pick the largest model that leaves room for your other apps:
-
-| Mac RAM | Suggested chat model | Approx. size |
+| Mac memory | Chat model | Download |
 |---|---|---|
-| 16 GB | `qwen3.5:9b` (or smaller) | ~7 GB |
-| 32 GB | `qwen3.5:9b` or a ~14B model | 7-10 GB |
-| 48 GB+ | a ~27-32B model, e.g. `qwen3.8:27b` | ~18 GB |
+| under 16 GB | `qwen3.5:4b` | about 3 GB |
+| 16-47 GB | `qwen3.5:9b` | about 6 GB |
+| 48 GB or more | `qwen3.8:27b` | about 17 GB |
 
-Set your choice in `.env` as `PAM_CHAT_MODEL` (step 4). The embedding model must stay at 768 dims to match the database schema.
+Choose another with `pam setup --model <name>` or `PAM_CHAT_MODEL` in `~/.config/pam/pam.env`. The embedding model is `nomic-embed-text` (about 270 MB); it must stay at 768 dims to match the database.
 
-### 3. Get the code and Python
+**Not using Ollama?** PAM also works with any OpenAI-compatible local server (LM Studio, llama.cpp's `llama-server`, Jan, vLLM). Before `pam setup`, add to `~/.config/pam/pam.env`:
+
+```bash
+PAM_LLM_BACKEND=openai
+PAM_LLM_BASE_URL=http://localhost:1234/v1   # your server's address
+PAM_CHAT_MODEL=<the chat model your server has loaded>
+PAM_EMBED_MODEL=<an embedding model with 768 dims, e.g. nomic-embed-text-v1.5>
+```
+
+### Where things live
+
+| What | Where |
+|---|---|
+| Settings | `~/.config/pam/pam.env` (a checkout's `.env` is read first and wins) |
+| API token | `~/.config/pam/api-token` (only you can read it) |
+| Chrome extension files | `~/.config/pam/chrome-extension` |
+| Memory | the `pam` database in your local Postgres |
+| Logs | `~/Library/Logs/pam/server.log` |
+| Background service | `~/Library/LaunchAgents/ai.pam.server.plist` (`pam service status \| restart \| uninstall`) |
+
+### From source (developers)
 
 ```bash
 git clone https://github.com/namasteadi/PAM.git
 cd PAM
-uv python install 3.12
-uv sync
+uv sync                 # includes JAX for faster prompt trimming
+uv run pam setup        # the service runs this checkout and reads its .env
 ```
 
-### 4. Configure
-
-```bash
-cp .env.example .env
-# then edit .env: set PAM_CHAT_MODEL to the model you pulled
-```
-
-### 5. Create the database
-
-```bash
-createdb pam
-for f in db/*.sql; do psql -d pam -f "$f"; done
-```
-
-### 6. Check everything works
-
-```bash
-uv run python scripts/check_setup.py
-```
-
-You should see `ok` lines for Python, the chat model, the embedding model, pgvector and a nearest-neighbour query, then `All Phase 0 checks passed.`
+Manual setup without the wizard: `brew install postgresql@18 pgvector ollama`, `brew services start postgresql@18 ollama`, `ollama pull nomic-embed-text` and a chat model, copy `.env.example` to `.env`, then `uv run pam migrate --create` and `uv run pam service install`. Homebrew's `pgvector` is built for Postgres 18 and newer; if an older Homebrew Postgres holds port 5432, stop it first (`brew services stop postgresql@17`).
 
 ## Using PAM (Phase 1: browser memory + recall)
 
-### 1. Start the local server
+Commands are shown as `pam ...`; in a source checkout type `uv run pam ...`. "Your settings file" is `~/.config/pam/pam.env` (or `.env` in a checkout). Restart PAM after changing it: `pam service restart`.
 
-Run it in the background, starting at every login and restarting if it stops:
+### 1. The local server
 
-```bash
-scripts/install_launchd.sh
-```
-
-Or run it in a terminal tab while you try things out: `uv run pam serve`.
+`pam setup` starts it in the background, at every login, restarting if it stops. To run it in a terminal instead while you try things out: `pam service uninstall`, then `pam serve`.
 
 It listens on `http://127.0.0.1:8765` (change with `PAM_PORT`) and only answers to `127.0.0.1` and `localhost`. Check it with `curl http://127.0.0.1:8765/health`.
 
-Every API call needs a local **token**, so web pages you visit can't read or write your memory through this port. It's created on first start at `~/.config/pam/api-token` (only you can read it). Print it with:
-
-```bash
-uv run pam token
-``` Background logs go to `~/Library/Logs/pam/server.log`. After changing code or `.env`, restart it with `launchctl kickstart -k gui/$(id -u)/ai.pam.server`; remove it with `scripts/install_launchd.sh uninstall`.
+Every API call needs a local **token**, so web pages you visit can't read or write your memory through this port. Print it with `pam token`. After changing settings, restart with `pam service restart`.
 
 ### 2. Load the Chrome extension
 
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and choose the `extension/` folder of this repo.
+3. Click **Load unpacked** and choose `~/.config/pam/chrome-extension` (`pam setup` copies it there; in a checkout you can also pick the `extension/` folder).
 4. Pin **PAM capture** from the puzzle-piece menu so you can see its badge.
-5. **Pair it:** click the icon, open **Settings**, paste the output of `uv run pam token` into **Token** and click **Save**. The popup should say "server running, paired".
+5. **Pair it:** click the icon, open **Settings**, paste the output of `pam token` into **Token** and click **Save**. The popup should say "server running, paired".
 
 What it does:
 
@@ -162,8 +156,8 @@ The server then cleans each page before saving it: pages under 200 characters ar
 ### 3. Search your memory
 
 ```bash
-uv run pam recall "that article about vector indexes in postgres"
-uv run pam recall -n 10 -v "rate limiting design"   # more results, with snippets
+pam recall "that article about vector indexes in postgres"
+pam recall -n 10 -v "rate limiting design"   # more results, with snippets
 ```
 
 Results are ranked by meaning (embedding similarity), not by keywords, so describe the page in your own words. The same search is available at `GET /recall?q=...`.
@@ -189,7 +183,7 @@ In Slack:
 5. **App Home**: under *Show Tabs*, turn on the Messages tab and tick *Allow users to send Slash commands and messages from the messages tab*.
 6. **Install App**: (re)install to your workspace and copy the Bot User OAuth Token (`xoxb-...`).
 
-**Give PAM the tokens**, without putting them in the repo. Keep each token in a private file and point `.env` at it:
+**Give PAM the tokens**, without putting them in the repo. Keep each token in a private file and point your settings file at it:
 
 ```bash
 mkdir -p ~/.config/pam && chmod 700 ~/.config/pam
@@ -199,7 +193,7 @@ pbpaste > ~/.config/pam/slack-bot-token
 chmod 600 ~/.config/pam/slack-*-token
 ```
 
-Then in `.env`:
+Then in your settings file:
 
 ```bash
 PAM_SLACK_BOT_TOKEN_FILE=~/.config/pam/slack-bot-token
@@ -226,9 +220,9 @@ Every page you capture also runs through a small agent loop in the background (`
 Look at what it decided and why:
 
 ```bash
-uv run pam suggestions          # recent decisions, scores and reasons
-uv run pam feedback 12 up       # rate suggestion #12
-uv run pam digest               # send the digest now instead of waiting for the hour
+pam suggestions          # recent decisions, scores and reasons
+pam feedback 12 up       # rate suggestion #12
+pam digest               # send the digest now instead of waiting for the hour
 uv run python scripts/eval_judge.py   # the judge on 10 hand-made pairs: accuracy, parse rate, latency
 ```
 
@@ -246,14 +240,14 @@ Browser pages are only part of your work. PAM can also remember:
 **Git commits.** Install a post-commit hook in the repos you want remembered. It runs in the background after each commit and never blocks or fails a commit. If a repo already has a post-commit hook, PAM's lines are added to it rather than replacing it.
 
 ```bash
-uv run pam git install-hook ~/code/my-app ~/code/other-repo
-uv run pam git backfill ~/code/my-app --since "90 days ago"   # import past commits (no pop-ups for old work)
-uv run pam git uninstall-hook ~/code/my-app
+pam git install-hook ~/code/my-app ~/code/other-repo
+pam git backfill ~/code/my-app --since "90 days ago"   # import past commits (no pop-ups for old work)
+pam git uninstall-hook ~/code/my-app
 ```
 
 Each commit is stored with the repo, branch, message, changed files and a trimmed diff (lockfiles and minified files left out), linked to the commit on GitHub/GitLab when the repo has such a remote. Secrets in diffs are redacted like everything else.
 
-**Files in folders you choose.** Set folders in `.env` and restart the server:
+**Files in folders you choose.** Set folders in your settings file and restart the server:
 
 ```bash
 PAM_WATCH_DIRS=~/notes,~/code/my-app/docs
@@ -264,8 +258,8 @@ Text and code files (`.md`, `.txt`, `.py`, `.ts`, ... see `PAM_WATCH_EXTS`) are 
 **Terminal history (optional, off by default).** One event per hour of zsh commands, with trivial ones (`ls`, `cd`, ...) dropped and secrets redacted. It needs timestamps in your history, so add `setopt EXTENDED_HISTORY` to `~/.zshrc` first (older lines without timestamps are ignored). Then either import by hand or turn on the hourly import:
 
 ```bash
-uv run pam history --days 7      # one-off import
-PAM_TERMINAL_HISTORY=1           # in .env: import every hour
+pam history --days 7      # one-off import
+PAM_TERMINAL_HISTORY=1           # in settings: import every hour
 ```
 
 Search any source with `pam recall`, or just one: `pam recall --source git "rate limiter"`.
@@ -284,11 +278,11 @@ Raw captures are compressed into smaller, more meaningful layers by scheduled jo
 Raw events are only deleted once a session summary covers them, and `pam recall` searches raw events and session summaries together, so old work stays findable after cleanup. Your 👍/👎 feedback is kept even when the events it refers to are deleted.
 
 ```bash
-uv run pam today                 # today's daily note, written now (also: --yesterday)
-uv run pam facts                 # what PAM has learned about you
-uv run pam facts add tool pgvector "I use pgvector with HNSW indexes"   # your own fact, pinned
-uv run pam facts forget 12       # delete a fact
-uv run pam memory sessions       # run a job now: sessions | daily | facts | retention | all
+pam today                 # today's daily note, written now (also: --yesterday)
+pam facts                 # what PAM has learned about you
+pam facts add tool pgvector "I use pgvector with HNSW indexes"   # your own fact, pinned
+pam facts forget 12       # delete a fact
+pam memory sessions       # run a job now: sessions | daily | facts | retention | all
 ```
 
 In Slack, ask the bot `today`, `yesterday` or `facts`.
@@ -297,7 +291,7 @@ The model always returns structured JSON (a schema per job) and PAM renders the 
 
 ### 8. Chat with your memory and self-tuning alerts (Phase 5)
 
-**Chat.** Ask the Slack bot (or `uv run pam ask "..."`) a question in plain words:
+**Chat.** Ask the Slack bot (or `pam ask "..."`) a question in plain words:
 
 - _what did I find out about pgvector HNSW settings?_
 - _what was I doing yesterday afternoon?_ → then _and the day before?_
@@ -328,12 +322,11 @@ The chat model must support tool calling in Ollama (Qwen 3.x does).
 Each tier needs at least 4 ratings before it moves; scores move 0.05 and the floor 0.02 per step, within fixed bounds, and the digest always stays at least 0.1 below pop-ups. It's plain counting, no model. Every change is saved in the `tuning` table with a reason, and PAM tells you in Slack, e.g. _"1 of your last 5 pop-ups got 👍, so stricter: 0.70 → 0.75"_.
 
 ```bash
-uv run pam tuning            # current thresholds and recent changes (Slack: `tuning`)
-uv run pam tuning --now      # re-check your ratings now
-PAM_AUTOTUNE=0               # in .env: turn self-tuning off and use the .env values as-is
+pam tuning            # current thresholds and recent changes (Slack: `tuning`)
+pam tuning --now      # re-check your ratings now
+PAM_AUTOTUNE=0               # in settings: turn self-tuning off and use the .env values as-is
 ```
 
-If you set up the database before Phase 5, apply the new schema: `psql -d pam -f db/004_tuning.sql`.
 
 ### 9. Token saving with JAX
 
@@ -350,15 +343,14 @@ Every token the chat model reads costs time on your Mac (and would cost money on
 
 How it works: cosine similarity, greedy de-duplication and maximal marginal relevance are written in `jax.numpy` and compiled with `jax.jit` (inputs are padded to a few fixed sizes so each compiles once). Sentences are compared with hashed TF-IDF vectors, which are instant to compute; embedding every sentence with Ollama would cost more time than it saves.
 
-It is on by default, except for chat. Turn it all off with `PAM_COMPRESS=0` in `.env`; the budgets are in `.env.example`.
+It is on by default, except for chat. Turn it all off with `PAM_COMPRESS=0` in your settings file; the budgets are in `.env.example`.
 
 **Results on my memory** (qwen3.8:27b, December 2026): judge prompts got 37% smaller (943 → 593 tokens on average) with the same decision in 17 of 18 replays (the other went from no alert to a pop-up), and session summary prompts got 31% smaller (625 → 429). Daily notes and facts were unchanged, as there is little to trim at their current size. Trimming chat made the agent look things up more, so it read more tokens overall (5,590 → 6,877 on 5 questions); that is why it is off by default.
 
 **See what it saves.** Every model call's token counts are logged to the `llm_usage` table:
 
 ```bash
-psql -d pam -f db/005_llm_usage.sql   # once, if you set up the database before this step
-uv run pam usage --days 7
+pam usage --days 7
 ```
 
 `pam usage` also prices the traffic at cloud list prices, as a yardstick (PAM itself calls no paid API). Note that Ollama doesn't count the start of a prompt it has cached from the previous call, so these numbers are a little lower than a cloud API would bill.
@@ -388,7 +380,7 @@ The full write-up of this experiment is in [docs/jax-experiment.md](docs/jax-exp
 If a Jev call fails, PAM uses the local judge for that decision. Jev calls are logged to `llm_usage` with model `jev-…`.
 
 ```bash
-# get a key at https://console.typesafe.ai/keys (new signups were paused in late 2026), save it outside the repo, then in .env:
+# get a key at https://console.typesafe.ai/keys (new signups were paused in late 2026), save it outside the repo, then in your settings file:
 PAM_TYPESAFE_API_KEY_FILE=~/path/outside/the/repo/typesafe-api-key
 PAM_JEV=gate
 ```
@@ -407,7 +399,7 @@ The write-up of this experiment is in [docs/jev-experiment.md](docs/jev-experime
 uv run pytest
 ```
 
-The tests create a separate `pam_test` database and need Postgres and Ollama running.
+The tests create a separate `pam_test` database and need Postgres and Ollama running (with `nomic-embed-text` and your chat model pulled). `PAM_JAX=0 uv run pytest` runs the NumPy path of the prompt trimming instead of JAX.
 
 ## Project layout
 
@@ -415,7 +407,13 @@ The tests create a separate `pam_test` database and need Postgres and Ollama run
 pam/              Python package
   server.py       FastAPI app: POST /events, GET /recall, GET /health (localhost only, token required)
   events.py       store an event (filter, redact, embed, insert) and semantic search
-  embed.py        nomic-embed-text via Ollama (with search_document / search_query prefixes)
+  embed.py        nomic-embed-text embeddings (with search_document / search_query prefixes)
+  models.py       the model server: Ollama, or any OpenAI-compatible server
+  setup_wizard.py `pam setup`: Homebrew, Postgres, Ollama, models, settings, service, extension
+  doctor.py       `pam doctor`: checks every piece and prints a fix for each problem
+  migrate.py      applies migrations/NNN_*.sql once each (`schema_migrations` table)
+  service.py      the launchd background service (`pam service`)
+  migrations/     SQL schema files, applied in order
   filters.py      secret redaction and short-page filter
   slack_bot.py    Slack bot over Socket Mode: chat, commands, 👍/👎 buttons and reactions
   chat.py         chat with your memory: tool-calling loop over local tools
@@ -428,15 +426,16 @@ pam/              Python package
   sources/        git commits (hook + backfill), folder watcher, terminal history
   memory.py       layered memory jobs: session summaries, daily notes, facts, retention
   llm.py          one helper for typed JSON answers from the local model
-  compress.py     JAX prompt trimming: de-duplication, maximal marginal relevance, sentence extraction
+  compress.py     prompt trimming (JAX, or NumPy without it): de-duplication, maximal marginal relevance, sentence extraction
   jev.py          optional alert decisions by TypeSafe's Jev (hosted, off by default)
   usage.py        token counts of every model call (`llm_usage` table) and cloud-price yardstick
-  cli.py          `pam serve`, `token`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
+  cli.py          `pam setup`, `doctor`, `update`, `migrate`, `service`, `serve`, `token`, `recall`, `ask`, `tuning`, `today`, `facts`, `memory`, `suggestions`, `feedback`, `digest`, `git`, `history`, `usage`
   config.py       settings from environment / .env
-db/               SQL schema files, run in order
 docs/             write-ups (jax-experiment.md, jev-experiment.md)
 extension/        Chrome extension (Manifest V3); vendor/ holds Readability.js (Apache-2.0)
-scripts/          check_setup.py, eval_judge.py, token_bench.py, jev_bench.py, install_launchd.sh (run the server at login)
+scripts/          eval_judge.py, token_bench.py, jev_bench.py; check_setup.py and install_launchd.sh wrap `pam doctor` and `pam service`
+install.sh        the one-line installer (uv + `uv tool install pam-memory` + `pam setup`)
+packaging/        Homebrew formula template
 tests/            pytest suite
 .env.example      Settings template; copy to .env (git-ignored)
 ```

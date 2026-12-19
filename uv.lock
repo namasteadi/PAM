@@ -444,13 +444,13 @@ wheels = [
 ]
 
 [[package]]
-name = "pam"
+name = "pam-memory"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
     { name = "fastapi" },
-    { name = "jax" },
+    { name = "httpx" },
     { name = "numpy" },
     { name = "ollama" },
     { name = "pgvector" },
@@ -463,9 +463,14 @@ dependencies = [
     { name = "websocket-client" },
 ]
 
+[package.optional-dependencies]
+jax = [
+    { name = "jax" },
+]
+
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
+    { name = "jax" },
     { name = "pytest" },
 ]
 
@@ -473,7 +478,8 @@ dev = [
 requires-dist = [
     { name = "apscheduler", specifier = ">=3.11.3" },
     { name = "fastapi", specifier = ">=0.165.2" },
-    { name = "jax", specifier = ">=0.12.1" },
+    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "jax", marker = "extra == 'jax'", specifier = ">=0.12.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "ollama", specifier = ">=0.6.5" },
     { name = "pgvector", specifier = ">=0.5.1" },
@@ -485,10 +491,11 @@ requires-dist = [
     { name = "watchdog", specifier = ">=7.1.1" },
     { name = "websocket-client", specifier = ">=1.9.2" },
 ]
+provides-extras = ["jax"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "jax", specifier = ">=0.12.1" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]
 

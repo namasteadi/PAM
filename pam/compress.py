@@ -18,6 +18,10 @@ so JAX compiles each function a handful of times, not once per call.
 Sentence vectors for `extract` are hashed TF-IDF bags of words, not neural
 embeddings: computing them is instant, and asking Ollama to embed every
 sentence would cost more time than the tokens it saves.
+
+JAX is optional (`pip install "pam-memory[jax]"`). Without it, or with PAM_JAX=0,
+the same functions run in plain NumPy and give the same answers; JAX only makes
+them faster on big inputs.
 """
 
 import math
@@ -25,11 +29,27 @@ import os
 import re
 import zlib
 
+import numpy as np
+
 os.environ.setdefault("JAX_PLATFORMS", "cpu")  # tiny matrices: the CPU is fastest, and always present
 
-import jax  # noqa: E402
-import jax.numpy as jnp  # noqa: E402
-import numpy as np  # noqa: E402
+HAVE_JAX = False
+if os.getenv("PAM_JAX", "1") != "0":
+    try:
+        import jax
+        import jax.numpy as jnp
+
+        HAVE_JAX = True
+    except ImportError:
+        pass
+
+if HAVE_JAX:
+    _jit = jax.jit
+else:
+    jnp = np  # the jnp calls below are all NumPy-compatible
+
+    def _jit(fn):
+        return fn
 
 HASH_DIM = 4096
 
@@ -49,19 +69,19 @@ def _pad_rows(x: np.ndarray, rows: int) -> np.ndarray:
     return out
 
 
-@jax.jit
+@_jit
 def _normalize(x):
     return x / jnp.maximum(jnp.linalg.norm(x, axis=-1, keepdims=True), 1e-9)
 
 
-@jax.jit
+@_jit
 def cosine_matrix(a, b):
     """All-pairs cosine similarity between rows of a and rows of b."""
     return _normalize(a) @ _normalize(b).T
 
 
-@jax.jit
-def _greedy_dedup(sim, valid, threshold):
+@_jit
+def _greedy_dedup_jax(sim, valid, threshold):
     """Walk items in order; keep one unless it is a near-copy of an item already kept."""
     n = sim.shape[0]
     idx = jnp.arange(n)
@@ -74,8 +94,8 @@ def _greedy_dedup(sim, valid, threshold):
     return jax.lax.fori_loop(0, n, step, jnp.zeros(n, dtype=bool))
 
 
-@jax.jit
-def _greedy_mmr(relevance, sim, valid, lam):
+@_jit
+def _greedy_mmr_jax(relevance, sim, valid, lam):
     """Order items by maximal marginal relevance: lam*relevance - (1-lam)*similarity to items already picked."""
     n = relevance.shape[0]
 
@@ -89,6 +109,32 @@ def _greedy_mmr(relevance, sim, valid, lam):
     order = jnp.zeros(n, dtype=jnp.int32)
     init = (order, jnp.zeros(n, dtype=bool), jnp.full(n, -1.0))
     return jax.lax.fori_loop(0, n, step, init)[0]
+
+
+def _greedy_dedup_np(sim, valid, threshold):
+    n = sim.shape[0]
+    keep = np.zeros(n, dtype=bool)
+    for i in range(n):
+        closest = np.max(np.where(keep, sim[i], -1.0)) if keep.any() else -1.0
+        keep[i] = valid[i] and closest < threshold
+    return keep
+
+
+def _greedy_mmr_np(relevance, sim, valid, lam):
+    n = relevance.shape[0]
+    order = np.zeros(n, dtype=np.int32)
+    picked = np.zeros(n, dtype=bool)
+    max_sim = np.full(n, -1.0)
+    for i in range(n):
+        score = np.where(valid & ~picked, lam * relevance - (1.0 - lam) * max_sim, -np.inf)
+        j = int(np.argmax(score))
+        order[i], picked[j] = j, True
+        max_sim = np.maximum(max_sim, sim[j])
+    return order
+
+
+_greedy_dedup = _greedy_dedup_jax if HAVE_JAX else _greedy_dedup_np
+_greedy_mmr = _greedy_mmr_jax if HAVE_JAX else _greedy_mmr_np
 
 
 def as_array(v) -> np.ndarray:
@@ -164,7 +210,7 @@ def _counts(texts: list[str]) -> np.ndarray:
     return mat
 
 
-@jax.jit
+@_jit
 def _tfidf(counts):
     df = jnp.sum(counts > 0, axis=0)
     idf = jnp.log((counts.shape[0] + 1.0) / (df + 1.0)) + 1.0
