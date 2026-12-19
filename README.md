@@ -138,17 +138,20 @@ Every API call needs a local **token**, so web pages you visit can't read or wri
 
 ### 2. Load the Chrome extension
 
+Once the Chrome Web Store listing is live you can install **PAM capture** from there and skip to step 4. Until then, load it by hand:
+
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose `~/.config/pam/chrome-extension` (`pam setup` copies it there; in a checkout you can also pick the `extension/` folder).
 4. Pin **PAM capture** from the puzzle-piece menu so you can see its badge.
 5. **Pair it:** click the icon, open **Settings**, paste the output of `pam token` into **Token** and click **Save**. The popup should say "server running, paired".
+6. **Grant access:** click **Grant access** in the popup so Chrome lets PAM read the sites on your starter allowlist. Chrome asks before PAM can read any site, and PAM can read only the sites you grant. (Upgrading from 0.1? Do this once after reloading the extension.)
 
 What it does:
 
 - On sites in your **allowlist** it reads the page's main text (with Mozilla's Readability, so no menus or ads) a couple of seconds after the page settles, and posts URL, title and text to the local server. A green ✓ on the icon means the page was saved.
 - Everything else is ignored. The starter allowlist is developer sites (github.com, stackoverflow.com, developer.mozilla.org, docs.python.org, en.wikipedia.org, news.ycombinator.com). A site entry also covers its subdomains.
-- Click the icon to **allow or remove the current site**, **pause** capture (badge shows `II`), or edit the allowlist.
+- Click the icon to **allow or remove the current site** (Chrome asks you to confirm a new site, and removing a site gives its access back), **pause** capture (badge shows `II`), or edit the allowlist.
 - Mail, banking, payments, health, password-manager and sign-in sites are **never** captured, even if allowlisted. Incognito tabs are never captured.
 
 The server then cleans each page before saving it: pages under 200 characters are skipped, the same URL is stored at most once per 30 minutes, and anything that looks like an API key, token, private key or `password: ...` is replaced with `[REDACTED]`.

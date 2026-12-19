@@ -1,6 +1,39 @@
 // Service worker: decides whether a page may be captured and posts it to the local server.
+// The page reader (content.js) is only injected into allowlisted sites that you have
+// granted access to in Chrome, so Chrome itself keeps it off every other site.
 
-import { cleanUrl, getSettings, siteDecision } from "./settings.js";
+import { cleanUrl, getSettings, missingAccess, normalizeHost, originsFor, siteDecision } from "./settings.js";
+
+const SCRIPT_ID = "pam-capture";
+
+// Register the page reader for exactly the allowlisted sites Chrome has granted.
+async function syncContentScripts() {
+  const { allowlist } = await getSettings();
+  const missing = new Set(await missingAccess(allowlist));
+  const granted = [...new Set(allowlist.map(normalizeHost).filter((h) => h && !missing.has(h)))];
+  const matches = granted.flatMap(originsFor);
+  const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
+  if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
+  if (!matches.length) return;
+  await chrome.scripting.registerContentScripts([
+    { id: SCRIPT_ID, matches, js: ["vendor/Readability.js", "content.js"], runAt: "document_idle" },
+  ]);
+}
+
+// Serialise syncs: storage and permission events often arrive together.
+let syncing = Promise.resolve();
+function resync() {
+  syncing = syncing.then(syncContentScripts).catch((err) => console.error("PAM: could not update sites", err));
+  return syncing;
+}
+
+chrome.runtime.onInstalled.addListener(resync);
+chrome.runtime.onStartup.addListener(resync);
+chrome.permissions.onAdded.addListener(resync);
+chrome.permissions.onRemoved.addListener(resync);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.allowlist) resync();
+});
 
 const lastStatus = {}; // tabId -> {state, detail}, shown in the popup
 

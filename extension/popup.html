@@ -13,12 +13,18 @@
     button.primary { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
     textarea { width: 100%; box-sizing: border-box; height: 110px; font: 12px ui-monospace, monospace; }
     details { margin-top: 10px; }
+    .access { justify-content: space-between; padding: 6px 8px; border-radius: 6px; background: #fffaf0; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <h1>PAM</h1>
+  <h1><img src="icons/icon32.png" width="16" height="16" alt="" style="vertical-align:-2px"> PAM</h1>
   <div id="server" class="muted">Checking server…</div>
   <div class="status" id="page"></div>
+  <div class="row access" id="access" hidden>
+    <span id="accessText"></span>
+    <button id="grantAll" class="primary">Grant access</button>
+  </div>
   <div class="row">
     <button id="toggleSite"></button>
     <button id="pause"></button>

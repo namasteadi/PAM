@@ -13,3 +13,6 @@ __pycache__/
 
 # Token benchmark output (has snippets of your memory)
 bench-results/
+
+# Build output (wheels, the Chrome Web Store zip)
+dist/

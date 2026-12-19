@@ -58,3 +58,20 @@ export function cleanUrl(url) {
   u.hash = "";
   return u.toString();
 }
+
+// Chrome only lets the extension read the sites you grant it, one at a time.
+// These are the match patterns for an allowlist entry: the site and its subdomains.
+export function originsFor(host) {
+  const h = normalizeHost(host);
+  if (!h) return [];
+  return [`https://${h}/*`, `https://*.${h}/*`, `http://${h}/*`, `http://*.${h}/*`];
+}
+
+// Allowlist entries that Chrome has not granted access to yet.
+export async function missingAccess(allowlist) {
+  const missing = [];
+  for (const host of allowlist.map(normalizeHost).filter(Boolean)) {
+    if (!(await chrome.permissions.contains({ origins: originsFor(host) }))) missing.push(host);
+  }
+  return missing;
+}
