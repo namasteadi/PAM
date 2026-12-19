@@ -1,14 +1,25 @@
 [project]
-name = "pam"
+name = "pam-memory"
 version = "0.1.0"
 description = "Personal Assistant Memory: a local-first agent that remembers your work and nudges you when you repeat it."
+readme = "README.md"
+authors = [{ name = "PAM contributors" }]
+keywords = ["memory", "agent", "local-first", "ollama", "pgvector", "llm", "productivity"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business",
+]
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "apscheduler>=3.11.3",
     "fastapi>=0.165.2",
-    "jax>=0.12.1",
+    "httpx>=0.28.0",
     "numpy>=2.5.5",
     "ollama>=0.6.5",
     "pgvector>=0.5.1",
@@ -21,6 +32,14 @@ dependencies = [
     "websocket-client>=1.9.2",
 ]
 
+[project.optional-dependencies]
+# Faster prompt compression; PAM falls back to NumPy without it.
+jax = ["jax>=0.12.1"]
+
+[project.urls]
+Homepage = "https://github.com/namasteadi/PAM"
+Issues = "https://github.com/namasteadi/PAM/issues"
+
 [project.scripts]
 pam = "pam.cli:main"
 
@@ -31,8 +50,16 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["pam"]
 
+# Ship the Chrome extension inside the package, so `pam setup` can hand it to Chrome
+# for people who installed from PyPI and have no checkout.
+[tool.hatch.build.targets.wheel.force-include]
+"extension" = "pam/_extension"
+
+[tool.hatch.build.targets.sdist]
+include = ["pam", "extension", "tests", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY.md", "PRIVACY.md", "SECURITY.md", ".env.example"]
+
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
+    "jax>=0.12.1",
     "pytest>=9.2.0",
 ]

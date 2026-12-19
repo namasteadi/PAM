@@ -7,7 +7,7 @@ tools (plain Python functions below), decides which to call and with what
 arguments, reads the results, and repeats until it can answer. That loop is
 the whole "agent": ~40 lines in `ask`.
 
-Everything stays on your Mac: the model runs in Ollama, the tools read local
+Everything stays on your Mac: the model runs locally (Ollama or another local server), the tools read local
 Postgres, and only the final answer goes to Slack.
 """
 
@@ -18,14 +18,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-import ollama
 import psycopg
 
-from pam import compress, config, events, memory, usage
+from pam import compress, config, events, memory, models, usage
 
 log = logging.getLogger("pam.chat")
 
-_client = ollama.Client(host=config.OLLAMA_HOST, timeout=180)
 
 SYSTEM = """You are PAM, the private memory of one person. You answer their questions about
 what they worked on, read, wrote and decided, using ONLY what your tools return.
@@ -181,9 +179,9 @@ def ask(conn: psycopg.Connection, question: str, history: list[dict] | None = No
         chat=None, max_steps: int | None = None) -> Answer:
     """Answer one question. history: earlier {"role", "content"} turns of this conversation.
 
-    chat: the model call, replaceable in tests (defaults to Ollama's client.chat).
+    chat: the model call, replaceable in tests (defaults to the configured model server).
     """
-    chat = chat or _client.chat
+    chat = chat or models.chat
     max_steps = max_steps or config.CHAT_MAX_STEPS
     start = time.monotonic()
     now = datetime.now().astimezone()

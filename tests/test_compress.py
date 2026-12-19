@@ -67,3 +67,34 @@ def test_usage_reads_ollama_counters():
     assert (call.prompt_tokens, call.output_tokens, call.prompt_ms, call.total_ms) == (812, 64, 1500, 4000)
     assert usage.from_response(NS()).prompt_tokens == 0
     assert round(usage.dollars(1_000_000, 0, "Claude Sonnet 5.5"), 2) == 2.00
+
+
+def test_numpy_fallback_matches_jax():
+    """Without JAX (PAM_JAX=0 or not installed) the NumPy path gives the same picks."""
+    import importlib
+    import os
+    import random
+
+    random.seed(1)
+    vecs = [np.array([random.random() for _ in range(16)], np.float32) for _ in range(12)]
+    vecs[5] = vecs[2] * 1.001   # a near-copy
+    query = vecs[7]
+    text = "Postgres stores vectors. The weather was nice. pgvector adds HNSW indexes to Postgres. Lunch was late."
+
+    def run():
+        return (compress.dedup(vecs), compress.mmr(query, vecs, 5),
+                compress.extract(text, "postgres vector index", 80))
+
+    with_default = run()
+    old = os.environ.get("PAM_JAX")
+    os.environ["PAM_JAX"] = "0"
+    try:
+        numpy_mod = importlib.reload(compress)
+        assert not numpy_mod.HAVE_JAX
+        assert run() == with_default
+    finally:
+        if old is None:
+            os.environ.pop("PAM_JAX")
+        else:
+            os.environ["PAM_JAX"] = old
+        importlib.reload(compress)

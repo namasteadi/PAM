@@ -1,4 +1,4 @@
-"""Command line: `pam serve` and `pam recall "query"`."""
+"""Command line: `pam setup`, `pam serve`, `pam recall "query"` and friends."""
 
 import argparse
 import sys
@@ -30,7 +30,81 @@ def cmd_serve(args: argparse.Namespace) -> None:
             "Jev is ON (PAM_JEV=%s): alert-judge prompts, with text from your pages, are sent to %s. "
             "Set PAM_JEV=off to keep everything on this machine.", config.JEV_MODE, config.JEV_URL)
     config.api_token()  # create it on first run, so `pam token` and the extension agree
+    from pam import migrate
+
+    try:
+        if applied := migrate.migrate():  # an upgrade may bring new tables
+            logging.getLogger("pam").info("applied migrations: %s", ", ".join(applied))
+    except Exception as e:  # serve anyway; `pam doctor` says what's wrong
+        logging.getLogger("pam").error("database migrations failed: %s", e)
     uvicorn.run("pam.server:app", host=config.HOST, port=args.port, reload=args.reload)
+
+
+def cmd_setup(args: argparse.Namespace) -> None:
+    from pam import setup_wizard
+
+    sys.exit(setup_wizard.main(yes=args.yes, model=args.model, use_brew=not args.no_brew,
+                               service_install=not args.no_service))
+
+
+def cmd_doctor(args: argparse.Namespace) -> None:
+    from pam import doctor
+
+    sys.exit(doctor.report(doctor.run(deep=args.deep)))
+
+
+def cmd_migrate(args: argparse.Namespace) -> None:
+    from pam import migrate
+
+    if args.create and migrate.create_database():
+        print("created the database")
+    applied = migrate.migrate()
+    print("applied: " + ", ".join(applied) if applied else "database is up to date")
+
+
+def cmd_service(args: argparse.Namespace) -> None:
+    from pam import service
+
+    if args.action == "install":
+        service.install()
+        print(f"installed {service.PLIST}; logs in {service.LOG_FILE}")
+    elif args.action == "uninstall":
+        service.uninstall()
+        print("PAM no longer runs in the background")
+    elif args.action == "restart":
+        service.restart()
+        print("restarted")
+    else:
+        print(service.status())
+
+
+def cmd_update(args: argparse.Namespace) -> None:
+    import os
+    import shutil
+    import subprocess
+
+    from pam import service
+
+    def run(cmd, cwd=None):
+        print("$ " + " ".join(cmd))
+        subprocess.run(cmd, check=True, cwd=cwd)
+
+    if root := service.checkout_root():
+        run(["git", "pull", "--ff-only"], cwd=root)
+        run(["uv", "sync"], cwd=root)
+    elif shutil.which("uv"):
+        run(["uv", "tool", "upgrade", "pam-memory"])
+    else:
+        run([sys.executable, "-m", "pip", "install", "--upgrade", "pam-memory"])
+    # Run the new code, not this already-loaded old copy.
+    run([sys.executable, "-m", "pam", "migrate"])
+    from pam import setup_wizard
+
+    if ext := setup_wizard.extension_dir():
+        print(f"extension files refreshed in {ext}: click reload on chrome://extensions")
+    if sys.platform == "darwin" and os.path.exists(service.PLIST):
+        service.install()  # rewrites the plist too, in case its paths changed
+        print("PAM restarted")
 
 
 def cmd_token(args: argparse.Namespace) -> None:
@@ -207,6 +281,28 @@ def main(argv: list[str] | None = None) -> None:
     p_serve.add_argument("--reload", action="store_true", help="restart on code changes (development)")
     p_serve.add_argument("--no-slack", action="store_true", help="don't start the Slack bot")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_setup = sub.add_parser("setup", help="install and configure everything PAM needs (run this first)")
+    p_setup.add_argument("--yes", "-y", action="store_true", help="accept the defaults, ask nothing")
+    p_setup.add_argument("--model", help="chat model to use instead of the one picked for your RAM")
+    p_setup.add_argument("--no-brew", action="store_true", help="don't install anything; use what's running")
+    p_setup.add_argument("--no-service", action="store_true", help="don't install the background service")
+    p_setup.set_defaults(func=cmd_setup)
+
+    p_doc = sub.add_parser("doctor", help="check that every piece works, with a fix for each problem")
+    p_doc.add_argument("--deep", action="store_true", help="also ask the chat model a question")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_mig = sub.add_parser("migrate", help="create or upgrade the database tables")
+    p_mig.add_argument("--create", action="store_true", help="create the database first if it's missing")
+    p_mig.set_defaults(func=cmd_migrate)
+
+    p_svc = sub.add_parser("service", help="the background service that runs PAM at login (macOS)")
+    p_svc.add_argument("action", choices=["install", "uninstall", "restart", "status"], nargs="?", default="status")
+    p_svc.set_defaults(func=cmd_service)
+
+    p_up = sub.add_parser("update", help="upgrade PAM, its tables and the extension files, then restart")
+    p_up.set_defaults(func=cmd_update)
 
     p_tok = sub.add_parser("token", help="print the local API token (paste it into the Chrome extension)")
     p_tok.set_defaults(func=cmd_token)
