@@ -27,8 +27,9 @@ def available() -> list[tuple[str, str]]:
 
 
 def pending(conn: psycopg.Connection) -> list[str]:
-    conn.execute(TABLE)
-    done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations")}
+    """Migrations not applied yet. Read-only: `pam doctor` calls it on your live database."""
+    exists = conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]
+    done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations")} if exists else set()
     return [name for name, _ in available() if name not in done]
 
 
@@ -36,6 +37,7 @@ def migrate(url: str | None = None) -> list[str]:
     """Apply what's missing. Returns the names applied (empty if up to date)."""
     applied = []
     with psycopg.connect(url or config.DATABASE_URL, autocommit=True) as conn:
+        conn.execute(TABLE)
         todo = set(pending(conn))
         for name, sql in available():
             if name not in todo:

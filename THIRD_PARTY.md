@@ -8,11 +8,11 @@ PAM's own code is under the [Apache License 2.0](LICENSE). It builds on the proj
 |---|---|---|
 | Mozilla Readability.js | `extension/vendor/Readability.js` | Apache-2.0 ([license file](extension/vendor/Readability-LICENSE.md)) |
 
-## Python packages (installed by `uv sync`, not bundled)
+## Python packages (installed with PAM, not bundled)
 
 | Package | License |
 |---|---|
-| JAX | Apache-2.0 |
+| JAX (optional extra `pam-memory[jax]`) | Apache-2.0 |
 | NumPy | BSD-3-Clause |
 | FastAPI | MIT |
 | uvicorn | BSD-3-Clause |
@@ -25,7 +25,9 @@ PAM's own code is under the [Apache License 2.0](LICENSE). It builds on the proj
 | websocket-client | Apache-2.0 |
 | python-dotenv | BSD-3-Clause |
 | tzlocal | MIT |
-| httpx, pytest (development only) | BSD-3-Clause, MIT |
+| httpx | BSD-3-Clause |
+| certifi (via httpx) | MPL-2.0 (used unmodified) |
+| pytest (development only) | MIT |
 
 ## Services and tools you install yourself
 
