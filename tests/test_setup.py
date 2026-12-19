@@ -28,6 +28,17 @@ def test_migrations_apply_once(db_conn):
     assert migrate.migrate(db_conn.info.dsn) == []
 
 
+def test_pending_does_not_write(db_conn):
+    """`pam doctor` must not change a database that predates schema_migrations."""
+    db_conn.execute("DROP TABLE schema_migrations")
+    db_conn.commit()
+    assert len(migrate.pending(db_conn)) == len(migrate.available())
+    db_conn.rollback()
+    assert db_conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0] is None
+    assert migrate.migrate(db_conn.info.dsn)  # adopts the old database: applies all, all idempotent
+    assert migrate.pending(db_conn) == []
+
+
 def test_doctor_exit_code(capsys):
     ok = doctor.Result("ok", "a", "fine")
     warn = doctor.Result("warn", "b", "hmm", "do x")
