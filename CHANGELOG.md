@@ -4,6 +4,9 @@ Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a Git
 
 ## Unreleased
 
+### Fixed
+- Accents and emoji in zsh history are restored before UTF-8 decoding (#20).
+
 ## 0.3.2 (2026-12-23)
 
 ### Fixed

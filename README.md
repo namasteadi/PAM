@@ -274,7 +274,7 @@ PAM_WATCH_DIRS=~/notes,~/code/my-app/docs
 
 Text and code files (`.md`, `.txt`, `.py`, `.ts`, ... see `PAM_WATCH_EXTS`) are captured once they stop changing for 10 seconds. Hidden folders, `.git`, `node_modules`, virtualenvs and build folders are skipped, as are files over 300 KB and binary files.
 
-**Terminal history (optional, off by default).** One event per hour of zsh commands, with trivial ones (`ls`, `cd`, ...) dropped and secrets redacted. It needs timestamps in your history, so add `setopt EXTENDED_HISTORY` to `~/.zshrc` first (older lines without timestamps are ignored). Then either import by hand or turn on the hourly import:
+**Terminal history (optional, off by default).** One event per hour of zsh commands, with trivial ones (`ls`, `cd`, ...) dropped and secrets redacted. It needs timestamps in your history, so add `setopt EXTENDED_HISTORY` to `~/.zshrc` first (older lines without timestamps are ignored). Accented characters and emoji in zsh's encoded history are restored before importing. Then either import by hand or turn on the hourly import:
 
 ```bash
 pam history --days 7      # one-off import

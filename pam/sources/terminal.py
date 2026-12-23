@@ -22,7 +22,15 @@ TRIVIAL = {"ls", "ll", "la", "cd", "pwd", "clear", "exit", "history", "l", "c"}
 
 
 def parse(path: str) -> list[tuple[datetime, str]]:
-    raw = Path(path).read_bytes().decode("utf-8", errors="replace")
+    # zsh metafies special bytes as 0x83 followed by the byte XOR 0x20.
+    data = iter(Path(path).read_bytes())
+    restored = bytearray()
+    for byte in data:
+        if byte == 0x83:
+            following = next(data, None)
+            byte = byte if following is None else following ^ 0x20
+        restored.append(byte)
+    raw = restored.decode("utf-8", errors="replace")
     out, current = [], None
     for line in raw.splitlines():
         m = LINE.match(line)
