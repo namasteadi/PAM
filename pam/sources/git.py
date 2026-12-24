@@ -16,6 +16,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pam import db, events
 from pam.sources.post import post_event
@@ -32,14 +33,23 @@ def _git(repo: str, *args: str) -> str:
 
 
 def commit_url(repo: str, sha: str) -> str:
-    """A link that opens the commit: GitHub/GitLab web URL if there is a remote, else a local reference."""
+    """A web link for supported forges, otherwise a local reference."""
     try:
         remote = _git(repo, "remote", "get-url", "origin").strip()
     except subprocess.CalledProcessError:
         remote = ""
-    m = re.match(r"^(?:https://(?:[^@/]+@)?|git@)([^/:]+)[/:](.+?)(?:\.git)?$", remote)
-    if m and m.group(1) in ("github.com", "gitlab.com"):
-        return f"https://{m.group(1)}/{m.group(2)}/commit/{sha}"
+    try:
+        # Convert scp-style remotes to a URI before extracting host and repository.
+        parsed = urlsplit(remote if "://" in remote else "ssh://" + remote.replace(":", "/", 1))
+        host = parsed.hostname
+        path = parsed.path.strip("/").removesuffix(".git")
+        if parsed.scheme in ("http", "https", "ssh", "git") and path and host in (
+            "github.com", "gitlab.com", "codeberg.org", "bitbucket.org"
+        ):
+            action = "commits" if host == "bitbucket.org" else "commit"
+            return f"https://{host}/{path}/{action}/{sha}"
+    except ValueError:
+        pass  # Malformed remotes still have a usable local reference.
     return f"git://{Path(repo).resolve()}@{sha}"
 
 

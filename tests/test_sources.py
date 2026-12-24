@@ -1,6 +1,8 @@
 """Git, folder and terminal sources, against the test database."""
 
 import subprocess
+
+import pytest
 from datetime import datetime, timedelta
 
 from pam.sources import git, terminal, watch
@@ -90,3 +92,21 @@ def test_terminal_history_groups_by_hour(tmp_path, clean_db):
     text = clean_db.execute("SELECT text FROM events WHERE source = 'terminal'").fetchone()[0]
     assert "$ uv run pytest -q" in text and "$ ls" not in text and "sk-proj-" not in text
     assert "not finished" not in text
+
+
+@pytest.mark.parametrize("remote, expected", [
+    ("git@github.com:a/b.git", "https://github.com/a/b/commit/abc"),
+    ("ssh://git@github.com/a/b.git", "https://github.com/a/b/commit/abc"),
+    ("https://github.com/a/b/", "https://github.com/a/b/commit/abc"),
+    ("https://codeberg.org/a/b.git", "https://codeberg.org/a/b/commit/abc"),
+    ("git@bitbucket.org:a/b.git", "https://bitbucket.org/a/b/commits/abc"),
+    ("https://gitlab.com/a/b.git", "https://gitlab.com/a/b/commit/abc"),
+    ("ssh://git@github.com:2222/a/b.git", "https://github.com/a/b/commit/abc"),
+    ("https://github.com/a/b.git/", "https://github.com/a/b/commit/abc"),
+    ("git@unknown.test:a/b.git", None),
+    ("https://github.com.example.test/a/b.git", None),
+])
+def test_commit_url_remote_formats(tmp_path, monkeypatch, remote, expected):
+    monkeypatch.setattr(git, "_git", lambda *args: remote)
+    expected = expected or f"git://{tmp_path.resolve()}@abc"
+    assert git.commit_url(str(tmp_path), "abc") == expected

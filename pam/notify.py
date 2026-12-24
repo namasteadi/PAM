@@ -167,9 +167,12 @@ def digest(items: list[dict]) -> tuple[str, str] | None:
     if not items:
         return None
     n = len(items)
+    client = _slack_client() if "slack" in config.NOTIFY_CHANNELS else None
     if "macos" in config.NOTIFY_CHANNELS:
-        macos("PAM digest", f"{n} past item{'s' if n > 1 else ''} related to what you worked on this hour. See Slack.")
-    if "slack" in config.NOTIFY_CHANNELS and (client := _slack_client()):
+        destination = "Slack" if client else "pam suggestions"
+        macos("PAM digest",
+              f"{n} past item{'s' if n > 1 else ''} related to what you worked on this hour. See {destination}.")
+    if client:
         blocks = [{"type": "section", "text": {"type": "mrkdwn",
                    "text": f"🗂️ *PAM hourly digest:* {n} past item{'s' if n > 1 else ''} related to your recent work"}}]
         for it in items[:10]:

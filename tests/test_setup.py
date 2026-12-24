@@ -89,3 +89,25 @@ def test_service_actions_print_once(monkeypatch, capsys, tmp_path):
     assert capsys.readouterr().out.splitlines() == [
         f"Removed {service.LABEL}. Your memory (the database) is untouched."
     ]
+
+
+def test_doctor_disk_and_memory(monkeypatch):
+    from collections import namedtuple
+
+    from pam import config
+
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _: usage(0, 0, 5 * 2**30))
+    assert doctor.check_disk().status == "warn"
+    monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _: usage(0, 0, 50 * 2**30))
+    assert doctor.check_disk().status == "ok"
+
+    monkeypatch.setattr(setup_wizard, "ram_gb", lambda: 8.0)
+    monkeypatch.setattr(config, "CHAT_MODEL", "qwen3.5:9b")
+    r = doctor.check_memory()
+    assert r.status == "warn" and r.fix == "use a smaller model: pam setup --model qwen3.5:4b"
+    monkeypatch.setattr(config, "CHAT_MODEL", "qwen3.5:4b")
+    assert doctor.check_memory().status == "ok"
+    monkeypatch.setattr(config, "CHAT_MODEL", "my-custom:70b")
+    r = doctor.check_memory()
+    assert r.status == "ok" and "skipped" in r.detail

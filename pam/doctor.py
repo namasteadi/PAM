@@ -7,6 +7,7 @@ question and runs a vector search, which takes a few seconds more.
 
 import os
 import platform
+import shutil
 import sys
 from dataclasses import dataclass
 
@@ -118,6 +119,35 @@ def check_models() -> list[Result]:
     return out
 
 
+MIN_FREE_GB = 10
+
+
+def check_disk() -> Result:
+    folder = os.path.expanduser("~/.ollama")
+    probe = folder
+    while not os.path.exists(probe) and probe != os.path.dirname(probe):
+        probe = os.path.dirname(probe)  # not created yet: measure the volume it will live on
+    free = shutil.disk_usage(probe).free / 2**30
+    if free < MIN_FREE_GB:
+        return _warn("disk space", f"{free:.1f} GB free for models in {folder} (want {MIN_FREE_GB}+ GB)",
+                     "free up disk space, or remove unused models: ollama rm <model>")
+    return _ok("disk space", f"{free:.0f} GB free for models in {folder}")
+
+
+def check_memory() -> Result:
+    from pam import setup_wizard
+
+    gb = setup_wizard.ram_gb()
+    tiers = [m for _, m, _ in setup_wizard.MODEL_TIERS]
+    if config.CHAT_MODEL not in tiers:
+        return _ok("memory", f"{gb:.0f} GB RAM; skipped model check, {config.CHAT_MODEL} isn't a recognized model")
+    suggested = setup_wizard.pick_model(gb)[0]
+    if tiers.index(config.CHAT_MODEL) < tiers.index(suggested):  # tiers run largest first
+        return _warn("memory", f"{config.CHAT_MODEL} is large for {gb:.0f} GB RAM (suggested: {suggested})",
+                     "use a smaller model: pam setup --model qwen3.5:4b")
+    return _ok("memory", f"{gb:.0f} GB RAM is enough for {config.CHAT_MODEL}")
+
+
 def check_embedding() -> Result:
     from pam import models
 
@@ -225,6 +255,7 @@ def run(deep: bool = False) -> list[Result]:
     results.append(pg)
     if pg.status == "ok":
         results.append(check_migrations())
+    results += [check_disk(), check_memory()]
     model_results = check_models()
     results += model_results
     if model_results[0].status == "ok":
