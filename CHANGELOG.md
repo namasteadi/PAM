@@ -6,6 +6,7 @@ Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a Git
 
 ### Added
 - `pam recall --json` prints a JSON array of memory results for scripts.
+- `pam setup` checks that Google Chrome is installed. If not, it says PAM still remembers git commits and folders, and links the download for web pages (#9).
 
 ### Fixed
 - The macOS digest pop-up points to `pam suggestions` when Slack is not configured.
