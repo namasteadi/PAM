@@ -1,6 +1,7 @@
 """Integration tests use a separate `pam_test` database so your real memory is untouched.
 
-They need Postgres (with pgvector) and Ollama running, like the app itself.
+Legacy integration tests need Postgres (with pgvector) and local Ollama.
+New model-dependent tests can request the local fake_model fixture instead.
 """
 
 import os
@@ -25,6 +26,35 @@ os.environ["PAM_TYPESAFE_API_KEY"] = ""
 os.environ["PAM_TYPESAFE_API_KEY_FILE"] = ""
 os.environ["PAM_SEARXNG_URL"] = ""
 os.environ["PAM_WEB_ALERTS"] = "0"
+
+# Existing real-model and semantic embedding tests deliberately use local Ollama;
+# a contributor's application settings must never send test text or credentials
+# to a hosted OpenAI-compatible service (or a remote Ollama host).
+os.environ["PAM_LLM_BACKEND"] = "ollama"
+os.environ["PAM_LLM_BASE_URL"] = "http://127.0.0.1:1234/v1"
+os.environ["PAM_LLM_API_KEY"] = "test-key"
+os.environ["OLLAMA_HOST"] = "http://127.0.0.1:11434"
+# HTTP clients must not send local test requests through an environment proxy.
+for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    os.environ[name] = os.environ[name.lower()] = ""
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
+
+
+@pytest.fixture
+def fake_model(monkeypatch):
+    """Exercise the real OpenAI client against an isolated stand-in on a free port."""
+    from pam import config
+    from tests.fake_model import FakeModel
+
+    with FakeModel() as server:
+        for attr, value in {
+            "LLM_BACKEND": "openai",
+            "LLM_BASE_URL": server.url,
+            "LLM_API_KEY": "test-key",
+        }.items():
+            monkeypatch.setattr(config, attr, value)
+            monkeypatch.setenv(f"PAM_{attr}", value)
+        yield server
 
 
 

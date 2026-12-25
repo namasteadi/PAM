@@ -31,6 +31,14 @@ uv run pytest -m "not chat_model" # skip the slow tests that need the chat model
 PAM_JAX=0 uv run pytest tests/test_compress.py   # the NumPy path of prompt trimming
 ```
 
+Tests that request the `fake_model` fixture run the real OpenAI-compatible client
+against a predictable local HTTP server, without Ollama. The fixture starts on a
+free loopback port and offers `queue_chat(...)` for custom responses, including
+malformed JSON. The stand-in embeds shared words similarly; it does not measure
+model quality. The existing real-model and semantic retrieval tests still use
+local Ollama. Test settings override the application model backend, endpoint and
+key, even if a contributor has a hosted endpoint in their `.env`.
+
 The tests use their own `pam_test` database, never your memory. Every pull request runs the tests automatically on GitHub; the `chat_model` tests run only locally, so please run them yourself if you touched the agent, judge, chat or memory jobs.
 
 ## Make a change

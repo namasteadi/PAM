@@ -2,19 +2,17 @@
 
 Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a GitHub release publishes to PyPI.
 
-## Unreleased
+## 0.3.2 (2026-12-29)
 
 ### Added
 - `pam recall --json` prints a JSON array of memory results for scripts.
 - `pam setup` checks that Google Chrome is installed. If not, it says PAM still remembers git commits and folders, and links the download for web pages (#9).
+- `pam doctor` checks free disk space for models and whether the chat model fits your Mac's memory. ([#31](https://github.com/namasteadi/PAM/pull/31))
+- `GET /recall` on the local API also returns session summaries, takes a `source` filter, and includes each result's `source`. Session summaries have a negative `id` and a null `url`. ([#28](https://github.com/namasteadi/PAM/pull/28))
 
 ### Fixed
 - The macOS digest pop-up points to `pam suggestions` when Slack is not configured.
 - Commit links support SSH URLs, Codeberg and Bitbucket remotes, and strip trailing slashes (#19).
-
-## 0.3.2 (2026-12-23)
-
-### Fixed
 - `pam service` actions print one status message instead of duplicate lines or a stray `None`.
 - Secrets with a prefix in their name (`DB_PASSWORD=...`, `AWS_SECRET_ACCESS_KEY=...`, `dbPassword: ...`) and passwords inside links such as `postgres://user:password@host` are now redacted before anything is stored. Items saved earlier are not changed.
 - The Chrome extension (0.2.1) no longer captures sign-in, password-reset and account-settings pages on allowed sites, such as `github.com/login` and `github.com/settings/tokens`.
