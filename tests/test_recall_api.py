@@ -10,7 +10,7 @@ def test_recall_events_and_sessions(clean_db, monkeypatch):
     monkeypatch.setattr(embed, "embed_query", lambda query: vector)
     monkeypatch.setattr(server, "conn", lambda: clean_db)
 
-    # clean_db leaves session summaries behind. Roll back our changes to them.
+    # Keep this test's changes rollback-only.
     with clean_db.transaction(force_rollback=True):
         clean_db.execute("DELETE FROM sessions")
         url = "https://example.org/commits/123"

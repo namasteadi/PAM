@@ -78,5 +78,5 @@ def db_conn():
 
 @pytest.fixture
 def clean_db(db_conn):
-    db_conn.execute("TRUNCATE events, suggestions, web_suggestions, tuning RESTART IDENTITY")
+    db_conn.execute("TRUNCATE events, suggestions, web_suggestions, tuning, sessions, daily_notes, facts RESTART IDENTITY")
     return db_conn
