@@ -111,7 +111,7 @@ Every API call needs a local **token**, so web pages you visit can't read or wri
 
 ### The Chrome extension
 
-`pam setup` prints these steps too. Once the Chrome Web Store listing is live you can install **PAM capture** from there and skip to step 4. Until then, load it by hand:
+`pam setup` prints these steps too, and tells you if Google Chrome isn't installed (Brave, Edge and Arc also work). Once the Chrome Web Store listing is live you can install **PAM capture** from there and skip to step 4. Until then, load it by hand:
 
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
