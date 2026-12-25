@@ -29,6 +29,7 @@ uv run pam setup --no-service # Postgres + pgvector, Ollama, models, database
 uv run pytest                     # everything (needs Postgres and Ollama running)
 uv run pytest -m "not chat_model" # skip the slow tests that need the chat model, like CI does
 PAM_JAX=0 uv run pytest tests/test_compress.py   # the NumPy path of prompt trimming
+node --test tests/test_extension_settings.mjs    # Chrome extension site rules (no services needed)
 ```
 
 Tests that request the `fake_model` fixture run the real OpenAI-compatible client
