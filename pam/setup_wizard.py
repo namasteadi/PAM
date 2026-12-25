@@ -346,6 +346,19 @@ def extension_dir() -> str | None:
     return dest
 
 
+CHROME_APP = "Google Chrome.app"
+
+
+def find_chrome(dirs: list[str] | None = None) -> str | None:
+    """Path to Google Chrome if it's in /Applications or ~/Applications, else None."""
+    dirs = dirs if dirs is not None else ["/Applications", os.path.expanduser("~/Applications")]
+    for d in dirs:
+        path = os.path.join(d, CHROME_APP)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
 def wait_for_server(seconds: float = 45) -> bool:
     import httpx
 

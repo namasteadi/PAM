@@ -111,3 +111,11 @@ def test_doctor_disk_and_memory(monkeypatch):
     monkeypatch.setattr(config, "CHAT_MODEL", "my-custom:70b")
     r = doctor.check_memory()
     assert r.status == "ok" and "skipped" in r.detail
+
+
+def test_find_chrome(tmp_path):
+    apps = tmp_path / "Applications"
+    apps.mkdir()
+    assert setup_wizard.find_chrome([str(apps)]) is None
+    (apps / setup_wizard.CHROME_APP).mkdir()
+    assert setup_wizard.find_chrome([str(tmp_path / "missing"), str(apps)]) == str(apps / setup_wizard.CHROME_APP)
