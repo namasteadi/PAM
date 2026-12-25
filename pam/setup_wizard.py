@@ -346,6 +346,29 @@ def extension_dir() -> str | None:
     return dest
 
 
+CHROME_APP = "Google Chrome.app"
+CHROME_URL = "https://www.google.com/chrome"
+
+
+def find_chrome(dirs: list[str] | None = None) -> str | None:
+    """Path to Google Chrome if it's in /Applications or ~/Applications, else None."""
+    dirs = dirs if dirs is not None else ["/Applications", os.path.expanduser("~/Applications")]
+    for d in dirs:
+        path = os.path.join(d, CHROME_APP)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def chrome_notice(dirs: list[str] | None = None) -> list[str]:
+    """Lines to print when Chrome is missing; empty when it's installed."""
+    if find_chrome(dirs):
+        return []
+    return ["  Chrome isn't in /Applications or ~/Applications. PAM still remembers your git commits",
+            f"  and the folders you chose, but web pages need Chrome: {CHROME_URL}",
+            "  Brave, Edge and Arc also load unpacked extensions, so they work too."]
+
+
 def wait_for_server(seconds: float = 45) -> bool:
     import httpx
 
@@ -416,6 +439,8 @@ def main(yes: bool = False, model: str | None = None, use_brew: bool = True, ser
             say("  skipped: start PAM with `pam serve`")
 
         step(10, "Chrome extension")
+        for line in chrome_notice():
+            say(line)
         ext = extension_dir()
         say("  1. Open chrome://extensions and turn on Developer mode (top right).")
         say(f"  2. Click 'Load unpacked' and choose: {ext or 'the extension/ folder of the PAM repo'}")
