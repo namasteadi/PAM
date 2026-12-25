@@ -59,7 +59,7 @@ def describe_commit(repo: str, rev: str = "HEAD") -> dict:
     body = _git(repo, "log", "-1", "--format=%b", rev).strip()
     # Trailers (Co-Authored-By, Signed-off-by, ...) are noise for "what did I work on".
     body = "\n".join(line for line in body.splitlines()
-                     if not re.match(r"^[A-Za-z-]+-by:\s", line)).strip()
+                     if not re.match(r"^[A-Za-z-]+-by:\s", line, re.IGNORECASE)).strip()
     try:
         branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
     except subprocess.CalledProcessError:
