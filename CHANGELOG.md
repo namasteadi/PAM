@@ -10,6 +10,7 @@ Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a Git
 - `GET /recall` on the local API also returns session summaries, takes a `source` filter, and includes each result's `source`. Session summaries have a negative `id` and a null `url`. ([#28](https://github.com/namasteadi/PAM/pull/28))
 
 ### Fixed
+- Accents and emoji in zsh history are restored before UTF-8 decoding (#20).
 - The macOS digest pop-up points to `pam suggestions` when Slack is not configured.
 - Commit links support SSH URLs, Codeberg and Bitbucket remotes, and strip trailing slashes (#19).
 - `pam service` actions print one status message instead of duplicate lines or a stray `None`.
