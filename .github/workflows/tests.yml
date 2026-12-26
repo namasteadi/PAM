@@ -44,4 +44,4 @@ jobs:
         with:
           node-version: 22
       - name: Chrome extension site rules
-        run: node --test tests/test_extension_settings.mjs
+        run: node --test tests/test_extension_settings.mjs tests/extension/*.test.mjs

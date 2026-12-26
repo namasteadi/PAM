@@ -14,6 +14,8 @@ Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a Git
 - The macOS digest pop-up points to `pam suggestions` when Slack is not configured.
 - Commit links support SSH URLs, Codeberg and Bitbucket remotes, and strip trailing slashes (#19).
 - `pam service` actions print one status message instead of duplicate lines or a stray `None`.
+- When a watched file changes again within 30 minutes, PAM now saves the latest version once the wait is over, instead of keeping the old one until the next edit. Saving a file without changes no longer adds a copy. ([#50](https://github.com/namasteadi/PAM/pull/50))
+- `Co-Authored-By` and similar lines are left out of saved commits whatever their capitalization. ([#49](https://github.com/namasteadi/PAM/pull/49))
 - Secrets with a prefix in their name (`DB_PASSWORD=...`, `AWS_SECRET_ACCESS_KEY=...`, `dbPassword: ...`) and passwords inside links such as `postgres://user:password@host` are now redacted before anything is stored. Items saved earlier are not changed.
 - The Chrome extension (0.2.1) no longer captures sign-in, password-reset and account-settings pages on allowed sites, such as `github.com/login` and `github.com/settings/tokens`.
 
