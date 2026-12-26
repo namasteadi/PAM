@@ -1,8 +1,10 @@
 """`pam forget`: choosing what to delete, and deleting only that."""
 
+from contextlib import nullcontext
+
 import pytest
 
-from pam import events
+from pam import cli, db, events
 
 
 def test_site_matches_subdomains_but_not_lookalikes():
@@ -89,3 +91,71 @@ def test_forget_deletes_only_what_was_asked(clean_db, stored):
     assert events.forget(clean_db, ids) == 3
     assert titles(clean_db) == ["A commit", "A note", "Look-alike", "Mentions the site"]
     assert events.forget(clean_db, ids) == 0
+
+
+@pytest.fixture
+def run(clean_db, stored, monkeypatch, capsys):
+    """Run `pam forget ...` against the test database, answering any question with `answer`."""
+    monkeypatch.setattr(db, "connect", lambda: nullcontext(clean_db))
+
+    def go(*argv, answer=None):
+        def ask(prompt):
+            if answer is None:
+                raise EOFError
+            return answer
+        monkeypatch.setattr("builtins.input", ask)
+        cli.main(["forget", *argv])
+        return capsys.readouterr().out
+
+    return go
+
+
+def test_forget_url(clean_db, run):
+    out = run("--url", "https://example.com/a", "--yes")
+    assert "Found 2 item(s)" in out and "Deleted 2 item(s)" in out
+    assert titles(clean_db) == ["A commit", "A note", "Guide", "Look-alike", "Mentions the site"]
+
+
+def test_forget_site(clean_db, run):
+    out = run("--site", "example.com", "--yes")
+    assert "Deleted 3 item(s)" in out
+    assert titles(clean_db) == ["A commit", "A note", "Look-alike", "Mentions the site"]
+
+
+def test_forget_id(clean_db, stored, run):
+    out = run("--id", str(stored["Guide"]), "--yes")
+    assert "Deleted 1 item(s)" in out
+    assert len(titles(clean_db)) == len(PAGES) - 1 and "Guide" not in titles(clean_db)
+
+
+def test_forget_lists_and_asks_first(clean_db, run):
+    out = run("--site", "example.com", answer="n")
+    assert "Found 3 item(s)" in out and "https://docs.example.com/guide" in out
+    assert "Nothing deleted." in out
+    assert len(titles(clean_db)) == len(PAGES)
+    assert "Nothing deleted." in run("--site", "example.com")  # no answer at all (closed input) means no
+    assert len(titles(clean_db)) == len(PAGES)
+    assert "Deleted 3 item(s)" in run("--site", "example.com", answer="y")
+    assert len(titles(clean_db)) == len(PAGES) - 3
+
+
+def test_forget_says_summaries_and_facts_stay(clean_db, stored, run):
+    clean_db.execute(
+        "INSERT INTO sessions (started_at, ended_at, event_ids, summary) VALUES (now(), now(), %s, 'read about examples')",
+        ([stored["A"]],))
+    out = run("--site", "example.com", "--yes")
+    assert "Session summaries, daily notes and facts already written" in out and "not changed" in out
+    assert clean_db.execute("SELECT summary FROM sessions").fetchall() == [("read about examples",)]
+
+
+def test_forget_nothing_found(clean_db, run):
+    assert "Nothing in your memory matches" in run("--site", "unknown.org", "--yes")
+    assert "Nothing in your memory matches" in run("--id", "999999", "--yes")
+    assert len(titles(clean_db)) == len(PAGES)
+
+
+def test_forget_needs_exactly_one_choice(run, capsys):
+    for argv in ([], ["--url", "https://example.com/a", "--site", "example.com"]):
+        with pytest.raises(SystemExit) as exc:
+            run(*argv)
+        assert exc.value.code == 2

@@ -173,6 +173,38 @@ def cmd_recall(args: argparse.Namespace) -> None:
         _print_web(query, args.limit, verbose=args.verbose)
 
 
+FORGET_SHOW = 20
+
+
+def cmd_forget(args: argparse.Namespace) -> None:
+    from pam import db, events
+
+    with db.connect() as conn:
+        found = events.find_for_forget(conn, url=args.url, site=args.site, event_id=args.id)
+        if not found:
+            print("Nothing in your memory matches that.")
+            return
+        print(f"Found {len(found)} item(s):\n")
+        for f in found[:FORGET_SHOW]:
+            when = f.created_at.astimezone().strftime("%d %b %Y %H:%M")
+            print(f"  #{f.id}  {when}  {f.source:<8} {f.title or '(untitled)'}")
+            if f.url:
+                print(f"      {f.url}")
+        if len(found) > FORGET_SHOW:
+            print(f"  ...and {len(found) - FORGET_SHOW} more")
+        print("\nThis deletes the saved items only. Session summaries, daily notes and facts already written")
+        print("from them are not changed (remove a fact with `pam facts forget <id>`).")
+        if not args.yes:
+            try:
+                answer = input(f"\nDelete {len(found)} item(s)? [y/N] ")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Nothing deleted.")
+                return
+        print(f"Deleted {events.forget(conn, [f.id for f in found])} item(s).")
+
+
 def cmd_suggestions(args: argparse.Namespace) -> None:
     from pam import db
 
@@ -372,6 +404,14 @@ def main(argv: list[str] | None = None) -> None:
     output.add_argument("-w", "--web", action="store_true", help="also search the web (needs PAM_SEARXNG_URL)")
     output.add_argument("--json", action="store_true", help="print memory results as a JSON array")
     p_recall.set_defaults(func=cmd_recall)
+
+    p_forget = sub.add_parser("forget", help="delete saved pages, commits or files from your memory")
+    which = p_forget.add_mutually_exclusive_group(required=True)
+    which.add_argument("--url", help="every visit to this exact page or link")
+    which.add_argument("--site", help="a site and its subdomains, e.g. example.com")
+    which.add_argument("--id", type=int, help="one item, by the id `pam recall -v` shows")
+    p_forget.add_argument("--yes", "-y", action="store_true", help="don't ask first")
+    p_forget.set_defaults(func=cmd_forget)
 
     p_web = sub.add_parser("web", help="search the web through your own SearXNG (nothing is saved)")
     p_web.add_argument("query", nargs="+")
