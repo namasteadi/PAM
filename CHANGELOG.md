@@ -6,6 +6,7 @@ Notable changes to PAM. Versions follow the `version` in `pyproject.toml`; a Git
 
 ### Added
 - `pam recall --json` prints a JSON array of memory results for scripts.
+- `pam forget --url`, `--site` or `--id` deletes saved pages, commits or files after listing them and asking (`--yes` skips the question). `--site` covers subdomains, not look-alikes such as `notexample.com`. Session summaries, daily notes and facts already written from them are not changed. `pam recall -v` now shows each item's id (#23).
 - `pam setup` checks that Google Chrome is installed. If not, it says PAM still remembers git commits and folders, and links the download for web pages (#9).
 - `pam doctor` checks free disk space for models and whether the chat model fits your Mac's memory. ([#31](https://github.com/namasteadi/PAM/pull/31))
 - `GET /recall` on the local API also returns session summaries, takes a `source` filter, and includes each result's `source`. Session summaries have a negative `id` and a null `url`. ([#28](https://github.com/namasteadi/PAM/pull/28))

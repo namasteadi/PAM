@@ -133,11 +133,21 @@ The server then cleans each page before saving it: pages under 200 characters ar
 
 ```bash
 pam recall "that article about vector indexes in postgres"
-pam recall -n 10 -v "rate limiting design"   # more results, with snippets
+pam recall -n 10 -v "rate limiting design"   # more results, with snippets and ids
 pam recall --json "rate limiting design"    # one JSON array, for scripts
 ```
 
 Results are ranked by meaning (embedding similarity), not by keywords, so describe the page in your own words. The same search is available at `GET /recall?q=...`. With `--json`, each result has `title`, `url`, `source`, `date` (ISO 8601 timestamp) and `similarity` (cosine similarity, from -1 to 1). No matches produce `[]`; session URLs are null. This format is for memory results only, so it cannot be combined with `--web`. `--source` and `--limit` work as usual.
+
+### Forget a page, commit or file
+
+```bash
+pam forget --url https://example.com/page   # every visit to that page
+pam forget --site example.com               # that site and its subdomains (not notexample.com)
+pam forget --id 412                         # one item; `pam recall -v` shows each item's id
+```
+
+It lists what it found and asks before deleting; add `--yes` to skip the question. This removes the saved items only: session summaries, daily notes and facts already written from them are **not** changed (remove a fact with `pam facts forget <id>`). `--id` deletes one visit; `--url` takes all visits to the page. If you visit an allowlisted page again, PAM saves it again.
 
 ### Search the web (optional, via your own SearXNG)
 
