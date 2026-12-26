@@ -43,5 +43,6 @@ The Ollama and Homebrew installs, model downloads and `uv sync` download softwar
 
 ## Deleting your data
 
-- One item or fact: `pam facts forget <id>`; for pages, remove the site from the allowlist and wait for retention, or delete rows from the `events` table.
+- A saved page, commit or file: `pam forget --url <link>`, `pam forget --site example.com` (the site and its subdomains) or `pam forget --id <id>` (`pam recall -v` shows ids). It lists what it will delete and asks first; `--yes` skips the question. Session summaries, daily notes and facts already written from those items are **not** changed. A forgotten page is saved again if you visit it again on an allowed site, so remove the site from the allowlist too if you don't want that.
+- A fact: `pam facts forget <id>`.
 - Everything: stop the server (`scripts/install_launchd.sh uninstall`), then `dropdb pam`, and delete `~/Library/Logs/pam/` and `~/.config/pam/`.
