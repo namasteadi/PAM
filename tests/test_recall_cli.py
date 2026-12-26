@@ -59,3 +59,30 @@ def test_recall_json_and_web_are_mutually_exclusive(capsys):
         cli.main(["recall", "--json", "--web", "vector index"])
     assert exc.value.code == 2
     assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_recall_verbose_shows_ids_to_forget(clean_db, monkeypatch, capsys):
+    vector = np.ones(config.EMBED_DIM, dtype=np.float32)
+    monkeypatch.setattr(embed, "embed_document", lambda title, text: vector)
+    monkeypatch.setattr(embed, "embed_query", lambda query: vector)
+    monkeypatch.setattr(db, "connect", lambda: nullcontext(clean_db))
+    date = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    event = events.store_event(
+        clean_db, "git", "https://example.org/commit/123", "Index commit",
+        "Add a vector index to speed up memory searches.", created_at=date,
+    )
+    clean_db.execute(
+        """INSERT INTO sessions (started_at, ended_at, event_ids, summary, embedding)
+           VALUES (%s, %s, %s, 'Added a vector index', %s)""",
+        (date, date, [event.id], vector),
+    )
+
+    cli.main(["recall", "vector index"])
+    assert " · id " not in capsys.readouterr().out
+
+    cli.main(["recall", "-v", "--source", "git", "vector index"])
+    assert f"100% match · git · id {event.id}\n" in capsys.readouterr().out
+
+    cli.main(["recall", "-v", "--source", "session", "vector index"])
+    out = capsys.readouterr().out
+    assert "Work session" in out and " · id " not in out

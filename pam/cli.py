@@ -162,7 +162,9 @@ def cmd_recall(args: argparse.Namespace) -> None:
         # Cosine distance runs 0 (same meaning) to 2 (opposite); show it as a 0-100 match.
         match = max(0, round((1 - h.distance) * 100))
         print(f"{i}. {h.title or '(untitled)'}")
-        print(f"   {when} · {match}% match · {h.source}")
+        # -v also shows the id that `pam forget --id` takes (session summaries have negative ids; they can't be forgotten)
+        ident = f" · id {h.id}" if args.verbose and h.id > 0 else ""
+        print(f"   {when} · {match}% match · {h.source}{ident}")
         if h.url:
             print(f"   {h.url}")
         if args.verbose or h.source == "session":
