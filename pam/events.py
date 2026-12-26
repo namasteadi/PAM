@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 import psycopg
 
@@ -120,3 +121,26 @@ def search_memory(conn: psycopg.Connection, query: str, limit: int = 5, source: 
             hits.append(Hit(-sid, "session", None, title, started, dist, summary))
     hits.sort(key=lambda h: h.distance)
     return hits[:limit]
+
+
+def site_host(site: str) -> str:
+    """What someone typed for --site ('Example.com', 'https://example.com/x') as a bare host."""
+    site = site.strip().lower()
+    if "://" not in site:
+        site = "//" + site
+    try:
+        return (urlsplit(site).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def host_matches(url: str | None, site: str) -> bool:
+    """True if url is on `site` or one of its subdomains. notexample.com is not on example.com."""
+    wanted = site_host(site)
+    if not url or not wanted:
+        return False
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    return host == wanted or host.endswith("." + wanted)
