@@ -1,5 +1,7 @@
 """`pam forget`: choosing what to delete, and deleting only that."""
 
+import pytest
+
 from pam import events
 
 
@@ -26,3 +28,64 @@ def test_site_accepts_a_pasted_link_and_ignores_non_urls():
     assert not events.host_matches("/Users/me/notes/example.com.md", "example.com")  # a file path
     assert not events.host_matches("https://[broken/", "example.com")
     assert not events.host_matches("https://example.com/", "")
+
+
+PAGES = [  # (source, url, title)
+    ("browser", "https://example.com/a", "A"),
+    ("browser", "https://example.com/a", "A again"),
+    ("browser", "https://docs.example.com/guide", "Guide"),
+    ("browser", "https://notexample.com/", "Look-alike"),
+    ("browser", "https://news.org/story?from=example.com", "Mentions the site"),
+    ("git", "https://github.com/me/repo/commit/abc", "A commit"),
+    ("file", "/Users/me/notes/example.com.md", "A note"),
+]
+
+
+@pytest.fixture
+def stored(clean_db):
+    """The PAGES above, saved without embeddings. Returns {title: id}."""
+    return {
+        title: clean_db.execute(
+            "INSERT INTO events (source, url, title, text) VALUES (%s, %s, %s, 'some text') RETURNING id",
+            (source, url, title)).fetchone()[0]
+        for source, url, title in PAGES
+    }
+
+
+def titles(conn):
+    return sorted(r[0] for r in conn.execute("SELECT title FROM events"))
+
+
+def test_find_by_url_takes_every_visit(clean_db, stored):
+    found = events.find_for_forget(clean_db, url="https://example.com/a")
+    assert [f.title for f in found] == ["A", "A again"]
+    assert events.find_for_forget(clean_db, url="https://example.com/") == []
+
+
+def test_find_by_site_includes_subdomains_only(clean_db, stored):
+    found = events.find_for_forget(clean_db, site="example.com")
+    assert [f.title for f in found] == ["A", "A again", "Guide"]
+    assert [f.title for f in events.find_for_forget(clean_db, site="docs.example.com")] == ["Guide"]
+    assert events.find_for_forget(clean_db, site="") == []
+    assert events.find_for_forget(clean_db, site="100%_.com") == []
+
+
+def test_find_by_id_takes_one_event(clean_db, stored):
+    found = events.find_for_forget(clean_db, event_id=stored["A again"])
+    assert [(f.id, f.title, f.source, f.url) for f in found] == [
+        (stored["A again"], "A again", "browser", "https://example.com/a")]
+    assert events.find_for_forget(clean_db, event_id=999999) == []
+
+
+def test_find_needs_exactly_one_way_to_choose(clean_db):
+    with pytest.raises(ValueError):
+        events.find_for_forget(clean_db)
+    with pytest.raises(ValueError):
+        events.find_for_forget(clean_db, url="https://example.com/a", site="example.com")
+
+
+def test_forget_deletes_only_what_was_asked(clean_db, stored):
+    ids = [f.id for f in events.find_for_forget(clean_db, site="example.com")]
+    assert events.forget(clean_db, ids) == 3
+    assert titles(clean_db) == ["A commit", "A note", "Look-alike", "Mentions the site"]
+    assert events.forget(clean_db, ids) == 0

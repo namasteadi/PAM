@@ -17,6 +17,15 @@ class StoreResult:
 
 
 @dataclass
+class Forgettable:
+    id: int
+    source: str
+    url: str | None
+    title: str | None
+    created_at: datetime
+
+
+@dataclass
 class Hit:
     id: int
     source: str
@@ -144,3 +153,30 @@ def host_matches(url: str | None, site: str) -> bool:
     except ValueError:
         return False
     return host == wanted or host.endswith("." + wanted)
+
+
+def find_for_forget(conn: psycopg.Connection, *, url: str | None = None, site: str | None = None,
+                    event_id: int | None = None) -> list[Forgettable]:
+    """The raw events that `pam forget` would delete, oldest first. Give exactly one way to pick them."""
+    if sum(x is not None for x in (url, site, event_id)) != 1:
+        raise ValueError("give exactly one of url, site or event_id")
+    select = "SELECT id, source, url, title, created_at FROM events "
+    if event_id is not None:
+        rows = conn.execute(select + "WHERE id = %s", (event_id,)).fetchall()
+    elif url is not None:
+        rows = conn.execute(select + "WHERE url = %s ORDER BY created_at, id", (url.strip(),)).fetchall()
+    else:
+        host = site_host(site)
+        if not host:
+            return []
+        # Let the database narrow it down, then check the host properly: a substring match alone
+        # would also catch notexample.com and links that merely mention the site.
+        like = "%" + host.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = [r for r in conn.execute(select + "WHERE url ILIKE %s ORDER BY created_at, id", (like,)).fetchall()
+                if host_matches(r[2], host)]
+    return [Forgettable(*r) for r in rows]
+
+
+def forget(conn: psycopg.Connection, ids: list[int]) -> int:
+    """Delete raw events by id. Session summaries, daily notes and facts are left as they are."""
+    return conn.execute("DELETE FROM events WHERE id = ANY(%s)", (ids,)).rowcount
