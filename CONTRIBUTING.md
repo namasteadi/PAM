@@ -27,7 +27,8 @@ uv run pam setup --no-service # Postgres + pgvector, Ollama, models, database
 
 ```bash
 uv run pytest                     # everything (needs Postgres and Ollama running)
-uv run pytest -m "not chat_model" # skip the slow tests that need the chat model, like CI does
+uv run pytest -m "not chat_model" # skip the slow tests that need the chat model
+uv run pytest -m e2e              # real server/CLI/Git hook; Postgres, no Ollama
 PAM_JAX=0 uv run pytest tests/test_compress.py   # the NumPy path of prompt trimming
 node --test tests/test_extension_settings.mjs tests/extension/*.test.mjs   # Chrome extension site rules (no services needed)
 ```
@@ -40,7 +41,16 @@ model quality. The existing real-model and semantic retrieval tests still use
 local Ollama. Test settings override the application model backend, endpoint and
 key, even if a contributor has a hosted endpoint in their `.env`.
 
-The tests use their own `pam_test` database, never your memory. Every pull request runs the tests automatically on GitHub; the `chat_model` tests run only locally, so please run them yourself if you touched the agent, judge, chat or memory jobs.
+The tests use their own `pam_test` database, never your memory. The `e2e` test
+creates and removes a separate `pam_e2e_<random>` database on the same test
+cluster, so the test user needs permission to create databases and pgvector.
+Use a PostgreSQL URI without query parameters for `PAM_TEST_DATABASE_URL`.
+It uses a temporary config, a random loopback port and the local stand-in model,
+with notifications, folder watching and external integrations disabled. CI runs
+e2e separately and includes its result in the required `tests` check. Every pull
+request runs the tests automatically on GitHub; the `chat_model` tests run only
+locally, so please run them yourself if you touched the agent, judge, chat or
+memory jobs.
 
 ## Make a change
 

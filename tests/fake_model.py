@@ -1,6 +1,7 @@
 """A tiny predictable HTTP model for tests, not a quality benchmark."""
 
 from collections import deque
+from dataclasses import dataclass
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -33,12 +34,18 @@ def embedding(text: str) -> list[float]:
     return [value / norm for value in vector]
 
 
+@dataclass
+class _ToolCall:
+    name: str
+    arguments: dict
+
+
 class FakeModel:
     """Queue explicit chat replies for a test, and keep its received requests."""
 
     def __init__(self):
         self.requests: list[tuple[str, dict]] = []
-        self._answers: deque[str | dict] = deque()
+        self._answers: deque[str | dict | _ToolCall] = deque()
         self._lock = Lock()
         fixture = self
 
@@ -72,6 +79,11 @@ class FakeModel:
         with self._lock:
             self._answers.extend(answers)
 
+    def queue_tool_call(self, name: str, arguments: dict) -> None:
+        """Request a real tool invocation in the next chat response."""
+        with self._lock:
+            self._answers.append(_ToolCall(name, arguments))
+
     def respond(self, path: str, body: dict) -> tuple[int, dict]:
         with self._lock:
             self.requests.append((path, body))
@@ -86,11 +98,18 @@ class FakeModel:
                     if title and title not in DEFAULT_CHAT:
                         return 400, {"error": {"message": f"Unknown test response schema: {title}"}}
                     content = DEFAULT_CHAT[title] if title else "Stand-in answer."
-                if not isinstance(content, str):
-                    content = json.dumps(content)
+                message = {"role": "assistant"}
+                if isinstance(content, _ToolCall):
+                    message.update(content="", tool_calls=[{
+                        "id": "test-call", "type": "function",
+                        "function": {"name": content.name, "arguments": json.dumps(content.arguments)},
+                    }])
+                    finish = "tool_calls"
+                else:
+                    message["content"] = content if isinstance(content, str) else json.dumps(content)
+                    finish = "stop"
                 return 200, {
-                    "choices": [{"message": {"role": "assistant", "content": content},
-                                 "finish_reason": "stop"}],
+                    "choices": [{"message": message, "finish_reason": finish}],
                     "usage": {"prompt_tokens": 10, "completion_tokens": 5},
                 }
             return 404, {"error": {"message": "Unknown test endpoint"}}

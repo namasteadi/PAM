@@ -66,5 +66,6 @@ dev = [
 
 [tool.pytest.ini_options]
 markers = [
+    "e2e: real server and CLI with an isolated database and local stand-in model",
     "chat_model: needs the chat model in Ollama (slow; CI skips these, run them locally)",
 ]
